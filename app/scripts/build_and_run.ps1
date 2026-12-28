@@ -171,8 +171,18 @@ if (Test-Path $cacheFile) {
     }
 }
 
-$generator = if ($ninjaPath) { "-G Ninja" } elseif ($selectedKit.IsMinGW) { "-G `"MinGW Makefiles`"" } else { "" }
+$genArgs = @()
+$batGenerator = ""
+if ($ninjaPath) {
+    $genArgs = @("-G", "Ninja")
+    $batGenerator = "-G Ninja"
+} elseif ($selectedKit.IsMinGW) {
+    $genArgs = @("-G", "MinGW Makefiles")
+    $batGenerator = "-G `"MinGW Makefiles`""
+}
+
 $qtPrefix = $selectedKit.Path
+$script:buildExitCode = 1
 
 function Invoke-StudioBuild([bool]$forceClean) {
     if ($forceClean -and (Test-Path $buildDir)) {
@@ -189,7 +199,7 @@ function Invoke-StudioBuild([bool]$forceClean) {
 
     if ($selectedKit.IsMsvc) {
         $cfgLine = if ($needConfigure) {
-            "`"$cmakePath`" -S `"$AppDir`" -B `"$buildDir`" $generator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=`"$qtPrefix`" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON"
+            "`"$cmakePath`" -S `"$AppDir`" -B `"$buildDir`" $batGenerator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=`"$qtPrefix`" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON"
         } else {
             "rem CMakeCache existente: compilacion incremental directa"
         }
@@ -199,44 +209,44 @@ function Invoke-StudioBuild([bool]$forceClean) {
             "cd /d `"$AppDir`"",
             $cfgLine,
             "if errorlevel 1 exit /b 1",
-            "`"$cmakePath`" --build `"$buildDir`" --config Release"
+            "`"$cmakePath`" --build `"$buildDir`" --config Release --parallel"
         )
         $tempBat = Join-Path $AppDir "_build_temp.bat"
         Set-Content -Path $tempBat -Value $batchLines -Encoding ASCII
         cmd.exe /c "`"$tempBat`""
-        $code = $LASTEXITCODE
+        $script:buildExitCode = $LASTEXITCODE
         Remove-Item $tempBat -Force -ErrorAction SilentlyContinue
-        return $code
     } else {
         $mingwBin = Split-Path -Parent $mingwGpp
         $env:PATH = "$mingwBin;$env:PATH"
         $code = 0
         if ($needConfigure) {
-            & "$cmakePath" -S "$AppDir" -B "$buildDir" $generator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qtPrefix" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON
+            Write-Host "  Configurando CMake ($($genArgs -join ' '))..." -ForegroundColor Cyan
+            & "$cmakePath" -S "$AppDir" -B "$buildDir" @genArgs -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qtPrefix" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON
             $code = $LASTEXITCODE
         }
         if ($code -eq 0) {
-            & "$cmakePath" --build "$buildDir" --config Release
+            & "$cmakePath" --build "$buildDir" --config Release --parallel
             $code = $LASTEXITCODE
         }
-        return $code
+        $script:buildExitCode = $code
     }
 }
 
 Write-Host "  Compilando de forma incremental (solo archivos modificados)..." -ForegroundColor White
 $hadExistingBuild = Test-Path $cacheFile
-$buildExitCode = Invoke-StudioBuild $false
+Invoke-StudioBuild $false
 
-if ($buildExitCode -ne 0 -and $hadExistingBuild) {
+if ($script:buildExitCode -ne 0 -and $hadExistingBuild) {
     Write-Host ""
     Write-Host "  La compilacion incremental fallo con una cache previa; reintentando compilacion limpia..." -ForegroundColor Yellow
-    $buildExitCode = Invoke-StudioBuild $true
+    Invoke-StudioBuild $true
 }
 
-if ($buildExitCode -ne 0) {
+if ($script:buildExitCode -ne 0) {
     Write-Host ""
-    Write-Host "[ERROR DE COMPILACION] Revisa las lineas de error de CMake/C++ mostradas justo arriba." -ForegroundColor Red
-    Write-Host "  Si persiste tras borrar app\build, copia y pega ese mensaje exacto de arriba." -ForegroundColor Yellow
+    Write-Host "[ERROR DE COMPILACION] Codigo de salida: $($script:buildExitCode)" -ForegroundColor Red
+    Write-Host "  Revisa las lineas de error de CMake/C++ mostradas justo arriba y copialas si persiste." -ForegroundColor Yellow
     Read-Host "Pulsa Enter para salir"
     exit 1
 }
