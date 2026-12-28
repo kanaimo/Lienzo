@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 #include <commdlg.h>
+#include <objbase.h>
 #include <shlobj.h>
 #include <algorithm>
 #include <array>

@@ -1,11 +1,11 @@
-# Script incremental de compilacion y ejecucion para Fase 3 (art_studio)
+# Script incremental de compilacion y ejecucion para Fase 4 (art_studio)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $AppDir = Split-Path -Parent $ScriptDir
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  Taller de Dibujo 2D - Fase 3 (Compilacion incremental)" -ForegroundColor Cyan
+Write-Host "  Taller de Dibujo 2D - Fase 4 (Compilacion incremental)" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -99,6 +99,17 @@ if (-not $selectedKit.HasShaderTools) {
     exit 1
 }
 
+if ($selectedKit.IsMsvc -and -not $vcvars) {
+    Write-Host "[ERROR] Kit Qt MSVC seleccionado, pero no se encontro vcvars64.bat de Visual Studio (C++ Desktop)." -ForegroundColor Red
+    Read-Host "Pulsa Enter para salir"
+    exit 1
+}
+if ($selectedKit.IsMinGW -and -not $mingwGpp) {
+    Write-Host "[ERROR] Kit Qt MinGW seleccionado, pero no se encontro g++.exe." -ForegroundColor Red
+    Read-Host "Pulsa Enter para salir"
+    exit 1
+}
+
 # 3. Buscar CMake y Ninja
 $cmakePath = $null
 $cmakeCmd = Get-Command cmake.exe -ErrorAction SilentlyContinue
@@ -115,6 +126,11 @@ if ($cmakeCmd) {
         $cmakeCandidates += (Join-Path $vsInstallPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe")
     }
     $cmakePath = $cmakeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if (-not $cmakePath) {
+    Write-Host "[ERROR] No se encontro cmake.exe. Instala CMake desde Qt MaintenanceTool o cmake.org." -ForegroundColor Red
+    Read-Host "Pulsa Enter para salir"
+    exit 1
 }
 
 $ninjaPath = $null
@@ -141,54 +157,86 @@ $buildDir = Join-Path $AppDir "build"
 $cacheFile = Join-Path $buildDir "CMakeCache.txt"
 $cmakeListFile = Join-Path $AppDir "CMakeLists.txt"
 $minizMarker = Join-Path $buildDir "_deps\miniz\miniz.c"
-$needConfigure = (-not (Test-Path $cacheFile)) -or (-not (Test-Path $minizMarker))
-if (-not $needConfigure -and (Test-Path $cmakeListFile)) {
-    if ((Get-Item $cmakeListFile).LastWriteTimeUtc -gt (Get-Item $cacheFile).LastWriteTimeUtc) {
-        $needConfigure = $true
+
+# Si la cache pertenece a otra ruta (p. ej. tras reclonar el repo) limpiar app\build
+if (Test-Path $cacheFile) {
+    $homeLine = Select-String -Path $cacheFile -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($homeLine) {
+        $cachedSrc = $homeLine.Matches[0].Groups[1].Value.Trim().Replace('\', '/').TrimEnd('/')
+        $curSrc = $AppDir.Replace('\', '/').TrimEnd('/')
+        if ($cachedSrc -ine $curSrc) {
+            Write-Host "  Detectada cache de otra carpeta ($cachedSrc). Limpiando app\build..." -ForegroundColor Yellow
+            Remove-Item -Path $buildDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
 $generator = if ($ninjaPath) { "-G Ninja" } elseif ($selectedKit.IsMinGW) { "-G `"MinGW Makefiles`"" } else { "" }
 $qtPrefix = $selectedKit.Path
 
-Write-Host "  Compilando de forma incremental (solo archivos modificados)..." -ForegroundColor White
+function Invoke-StudioBuild([bool]$forceClean) {
+    if ($forceClean -and (Test-Path $buildDir)) {
+        Write-Host "  Limpiando app\build y reconfigurando desde cero..." -ForegroundColor Yellow
+        Remove-Item -Path $buildDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 
-if ($selectedKit.IsMsvc) {
-    $cfgLine = if ($needConfigure) {
-        "`"$cmakePath`" -S `"$AppDir`" -B `"$buildDir`" $generator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=`"$qtPrefix`" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON"
+    $needConfigure = (-not (Test-Path $cacheFile)) -or (-not (Test-Path $minizMarker))
+    if (-not $needConfigure -and (Test-Path $cmakeListFile)) {
+        if ((Get-Item $cmakeListFile).LastWriteTimeUtc -gt (Get-Item $cacheFile).LastWriteTimeUtc) {
+            $needConfigure = $true
+        }
+    }
+
+    if ($selectedKit.IsMsvc) {
+        $cfgLine = if ($needConfigure) {
+            "`"$cmakePath`" -S `"$AppDir`" -B `"$buildDir`" $generator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=`"$qtPrefix`" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON"
+        } else {
+            "rem CMakeCache existente: compilacion incremental directa"
+        }
+        $batchLines = @(
+            "@echo off",
+            "call `"$vcvars`" >nul",
+            "cd /d `"$AppDir`"",
+            $cfgLine,
+            "if errorlevel 1 exit /b 1",
+            "`"$cmakePath`" --build `"$buildDir`" --config Release"
+        )
+        $tempBat = Join-Path $AppDir "_build_temp.bat"
+        Set-Content -Path $tempBat -Value $batchLines -Encoding ASCII
+        cmd.exe /c "`"$tempBat`""
+        $code = $LASTEXITCODE
+        Remove-Item $tempBat -Force -ErrorAction SilentlyContinue
+        return $code
     } else {
-        "rem CMakeCache existente: compilacion incremental directa"
+        $mingwBin = Split-Path -Parent $mingwGpp
+        $env:PATH = "$mingwBin;$env:PATH"
+        $code = 0
+        if ($needConfigure) {
+            & "$cmakePath" -S "$AppDir" -B "$buildDir" $generator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qtPrefix" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON
+            $code = $LASTEXITCODE
+        }
+        if ($code -eq 0) {
+            & "$cmakePath" --build "$buildDir" --config Release
+            $code = $LASTEXITCODE
+        }
+        return $code
     }
-    $batchLines = @(
-        "@echo off",
-        "call `"$vcvars`" >nul",
-        "cd /d `"$AppDir`"",
-        $cfgLine,
-        "if errorlevel 1 exit /b 1",
-        "`"$cmakePath`" --build `"$buildDir`" --config Release"
-    )
-    $tempBat = Join-Path $AppDir "_build_temp.bat"
-    Set-Content -Path $tempBat -Value $batchLines -Encoding ASCII
-    cmd.exe /c "`"$tempBat`""
-    $buildExitCode = $LASTEXITCODE
-    Remove-Item $tempBat -Force -ErrorAction SilentlyContinue
-} else {
-    $mingwBin = Split-Path -Parent $mingwGpp
-    $env:PATH = "$mingwBin;$env:PATH"
-    $buildExitCode = 0
-    if ($needConfigure) {
-        & "$cmakePath" -S "$AppDir" -B "$buildDir" $generator -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qtPrefix" -DCMAKE_SUPPRESS_REGENERATION=ON -DQT_NO_PRIVATE_MODULE_WARNING=ON
-        $buildExitCode = $LASTEXITCODE
-    }
-    if ($buildExitCode -eq 0) {
-        & "$cmakePath" --build "$buildDir" --config Release
-        $buildExitCode = $LASTEXITCODE
-    }
+}
+
+Write-Host "  Compilando de forma incremental (solo archivos modificados)..." -ForegroundColor White
+$hadExistingBuild = Test-Path $cacheFile
+$buildExitCode = Invoke-StudioBuild $false
+
+if ($buildExitCode -ne 0 -and $hadExistingBuild) {
+    Write-Host ""
+    Write-Host "  La compilacion incremental fallo con una cache previa; reintentando compilacion limpia..." -ForegroundColor Yellow
+    $buildExitCode = Invoke-StudioBuild $true
 }
 
 if ($buildExitCode -ne 0) {
     Write-Host ""
-    Write-Host "[ERROR DE COMPILACION] Si acabas de cambiar de estructura, borra la carpeta app\build y vuelve a intentar." -ForegroundColor Red
+    Write-Host "[ERROR DE COMPILACION] Revisa las lineas de error de CMake/C++ mostradas justo arriba." -ForegroundColor Red
+    Write-Host "  Si persiste tras borrar app\build, copia y pega ese mensaje exacto de arriba." -ForegroundColor Yellow
     Read-Host "Pulsa Enter para salir"
     exit 1
 }
@@ -233,7 +281,7 @@ if ((Test-Path $windeployqt) -and (-not (Test-Path $qtCoreDll))) {
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Green
-Write-Host "  Abriendo Taller de Dibujo 2D (Fase 3)!" -ForegroundColor Green
+Write-Host "  Abriendo Taller de Dibujo 2D (Fase 4)!" -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Green
 
 $qtBinDir = Join-Path $selectedKit.Path "bin"

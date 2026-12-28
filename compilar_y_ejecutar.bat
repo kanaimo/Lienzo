@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo ============================================================
-echo   Taller de Dibujo 2D - Fase 2 (Nucleo + Capas + .canvas)
+echo   Taller de Dibujo 2D - Fase 4 (Nucleo + Superficies + Obsidian)
 echo ============================================================
 echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\scripts\build_and_run.ps1"

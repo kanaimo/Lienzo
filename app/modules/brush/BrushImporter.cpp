@@ -3,41 +3,42 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
-#include <variant>
 #include <vector>
 
 namespace studio {
 
 namespace {
 
-// Parser JSON minimalista autocontenido (C++20 puro) para leer presets MyPaint .myb
+// Parser JSON minimalista autocontenido (C++20 puro, compatible MSVC/GCC/Clang) para leer presets MyPaint .myb
 struct JsonValue;
 using JsonArray = std::vector<JsonValue>;
 using JsonObject = std::map<std::string, JsonValue>;
 
 struct JsonValue {
-    std::variant<std::nullptr_t, bool, double, std::string, JsonArray, JsonObject> data{nullptr};
+    enum class Kind { Null, Bool, Number, String, Array, Object };
 
-    bool isObject() const noexcept { return std::holds_alternative<JsonObject>(data); }
-    bool isArray() const noexcept { return std::holds_alternative<JsonArray>(data); }
-    bool isNumber() const noexcept { return std::holds_alternative<double>(data); }
-    bool isString() const noexcept { return std::holds_alternative<std::string>(data); }
+    Kind kind = Kind::Null;
+    bool boolVal = false;
+    double numVal = 0.0;
+    std::string strVal;
+    JsonArray arrVal;
+    JsonObject objVal;
 
-    const JsonObject* asObject() const noexcept { return std::get_if<JsonObject>(&data); }
-    const JsonArray* asArray() const noexcept { return std::get_if<JsonArray>(&data); }
-    double asNumber(double def = 0.0) const noexcept {
-        if (const auto* d = std::get_if<double>(&data)) return *d;
-        return def;
-    }
-    std::string asString(const std::string& def = "") const {
-        if (const auto* s = std::get_if<std::string>(&data)) return *s;
-        return def;
-    }
+    bool isObject() const noexcept { return kind == Kind::Object; }
+    bool isArray() const noexcept { return kind == Kind::Array; }
+    bool isNumber() const noexcept { return kind == Kind::Number; }
+    bool isString() const noexcept { return kind == Kind::String; }
+
+    const JsonObject* asObject() const noexcept { return isObject() ? &objVal : nullptr; }
+    const JsonArray* asArray() const noexcept { return isArray() ? &arrVal : nullptr; }
+    double asNumber(double def = 0.0) const noexcept { return isNumber() ? numVal : def; }
+    std::string asString(const std::string& def = "") const { return isString() ? strVal : def; }
 };
 
 class MiniJsonParser {
@@ -67,13 +68,17 @@ private:
         if (ch == '"') {
             std::string s;
             if (!parseString(s)) return false;
-            out.data = std::move(s);
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::String;
+            out.strVal = std::move(s);
             return true;
         }
         if (ch == 't') {
             if (m_src.compare(m_pos, 4, "true") == 0) {
                 m_pos += 4;
-                out.data = true;
+                out = JsonValue{};
+                out.kind = JsonValue::Kind::Bool;
+                out.boolVal = true;
                 return true;
             }
             return false;
@@ -81,7 +86,9 @@ private:
         if (ch == 'f') {
             if (m_src.compare(m_pos, 5, "false") == 0) {
                 m_pos += 5;
-                out.data = false;
+                out = JsonValue{};
+                out.kind = JsonValue::Kind::Bool;
+                out.boolVal = false;
                 return true;
             }
             return false;
@@ -89,7 +96,8 @@ private:
         if (ch == 'n') {
             if (m_src.compare(m_pos, 4, "null") == 0) {
                 m_pos += 4;
-                out.data = nullptr;
+                out = JsonValue{};
+                out.kind = JsonValue::Kind::Null;
                 return true;
             }
             return false;
@@ -137,7 +145,9 @@ private:
         }
         if (m_pos == start) return false;
         try {
-            out.data = std::stod(m_src.substr(start, m_pos - start));
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::Number;
+            out.numVal = std::stod(m_src.substr(start, m_pos - start));
             return true;
         } catch (...) {
             return false;
@@ -150,7 +160,9 @@ private:
         skipWs();
         if (m_pos < m_src.size() && m_src[m_pos] == ']') {
             ++m_pos;
-            out.data = std::move(arr);
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::Array;
+            out.arrVal = std::move(arr);
             return true;
         }
         while (m_pos < m_src.size()) {
@@ -164,7 +176,9 @@ private:
             }
             if (m_pos < m_src.size() && m_src[m_pos] == ']') {
                 ++m_pos;
-                out.data = std::move(arr);
+                out = JsonValue{};
+                out.kind = JsonValue::Kind::Array;
+                out.arrVal = std::move(arr);
                 return true;
             }
             return false;
@@ -178,7 +192,9 @@ private:
         skipWs();
         if (m_pos < m_src.size() && m_src[m_pos] == '}') {
             ++m_pos;
-            out.data = std::move(obj);
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::Object;
+            out.objVal = std::move(obj);
             return true;
         }
         while (m_pos < m_src.size()) {
@@ -198,7 +214,9 @@ private:
             }
             if (m_pos < m_src.size() && m_src[m_pos] == '}') {
                 ++m_pos;
-                out.data = std::move(obj);
+                out = JsonValue{};
+                out.kind = JsonValue::Kind::Object;
+                out.objVal = std::move(obj);
                 return true;
             }
             return false;

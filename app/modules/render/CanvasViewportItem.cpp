@@ -18,6 +18,7 @@
 #include <QQuickWindow>
 #include <QSGRenderNode>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTabletEvent>
 #include <QUrl>
 #include <QVariantMap>

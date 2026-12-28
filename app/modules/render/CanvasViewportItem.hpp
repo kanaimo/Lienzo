@@ -8,6 +8,7 @@
 
 #include <QColor>
 #include <QImage>
+#include <QMap>
 #include <QPointer>
 #include <QQuickItem>
 #include <QString>
