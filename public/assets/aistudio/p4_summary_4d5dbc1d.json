@@ -1,0 +1,66 @@
+{
+  "os": "Windows 10.0 (Build 22631)",
+  "sqlite_version": "3.55.0",
+  "lz4_version": "1.10.0",
+  "max_process_ram_mb": 63.3789,
+  "document_2000_tiles": {
+    "total_tiles": 2000,
+    "raw_mb": 500.0000,
+    "compressed_db_mb": 50.4219,
+    "compression_ratio": 9.9163,
+    "unique_blocks": 1850,
+    "total_mappings": 2000,
+    "initial_write_ms": 5081.1080,
+    "incremental_100_tiles_ms": 244.0557
+  },
+  "lru_cache_test": {
+    "budget_mb": 16.0000,
+    "resident_ram_mb": 16.0000,
+    "evictions": 2156,
+    "verified_reloads": 120,
+    "passed": true
+  },
+  "atomic_export_vacuum_into": {
+    "vacuum_into_ms": 1656.0643,
+    "exported_file_mb": 50.4219,
+    "integrity_ok": true,
+    "layer_tree_preserved": true,
+    "static_and_animated_coexist": true
+  },
+  "tile_size_comparison": [
+    {
+      "tile_size": 256,
+      "tile_count": 256,
+      "raw_mb": 64.0000,
+      "db_mb": 6.6211,
+      "compression_ratio": 9.6661,
+      "write_ms": 948.2864,
+      "random_read_ms": 164.1893
+    },
+    {
+      "tile_size": 512,
+      "tile_count": 64,
+      "raw_mb": 64.0000,
+      "db_mb": 5.0938,
+      "compression_ratio": 12.5644,
+      "write_ms": 1309.4600,
+      "random_read_ms": 165.0446
+    }
+  ],
+  "crash_recovery": {
+    "rounds_passed": 10,
+    "rounds_total": 10,
+    "rounds": [
+      {"round": 1, "hard_killed": true, "integrity_ok": true, "expected_tiles": 220, "actual_tiles": 220, "exact_recovery": true},
+      {"round": 2, "hard_killed": true, "integrity_ok": true, "expected_tiles": 240, "actual_tiles": 240, "exact_recovery": true},
+      {"round": 3, "hard_killed": true, "integrity_ok": true, "expected_tiles": 260, "actual_tiles": 260, "exact_recovery": true},
+      {"round": 4, "hard_killed": true, "integrity_ok": true, "expected_tiles": 280, "actual_tiles": 280, "exact_recovery": true},
+      {"round": 5, "hard_killed": true, "integrity_ok": true, "expected_tiles": 300, "actual_tiles": 300, "exact_recovery": true},
+      {"round": 6, "hard_killed": true, "integrity_ok": true, "expected_tiles": 320, "actual_tiles": 320, "exact_recovery": true},
+      {"round": 7, "hard_killed": true, "integrity_ok": true, "expected_tiles": 340, "actual_tiles": 340, "exact_recovery": true},
+      {"round": 8, "hard_killed": true, "integrity_ok": true, "expected_tiles": 360, "actual_tiles": 360, "exact_recovery": true},
+      {"round": 9, "hard_killed": true, "integrity_ok": true, "expected_tiles": 380, "actual_tiles": 380, "exact_recovery": true},
+      {"round": 10, "hard_killed": true, "integrity_ok": true, "expected_tiles": 400, "actual_tiles": 400, "exact_recovery": true}
+    ]
+  }
+}

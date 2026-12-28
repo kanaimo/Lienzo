@@ -1,0 +1,22 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# C++ / CMake / Qt build artifacts & local workspace outputs
+app/build/
+app/_deps/
+app/results/
+app/*.canvas
+app/*.canvas-wal
+app/*.canvas-shm
+prototypes/**/build/
+prototypes/**/_deps/
+prototypes/results/
+**/_build_temp.bat
+**/*.user
+*.user

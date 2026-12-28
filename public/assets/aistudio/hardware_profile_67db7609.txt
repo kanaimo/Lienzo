@@ -1,0 +1,37 @@
+﻿=== PERFIL DE HARDWARE Y CONTROLADORES (WINDOWS 11) ===
+Fecha captura: 2026-12-27T09:41:35.8767744-04:00
+SO: Microsoft Windows 11 Pro | VersiÃ³n 10.0.22631 (Build 22631) 64 bits
+RAM Total: 16051.39 MB | RAM Libre: 2561.34 MB
+CPU: 11th Gen Intel(R) Core(TM) i5-1155G7 @ 2.50GHz (4 nÃºcleos / 8 hilos, Max 2496 MHz)
+
+--- GPUs ---
+GPU: Intel(R) Iris(R) Xe Graphics | Driver: 32.0.101.7092 (2026-09-02) | Modo: 1920 x 1080 x 4294967296 colores | Hz actual: 60 (Max 60) | PNP: PCI\VEN_8086&DEV_9A49&SUBSYS_89B7103C&REV_03\3&11583659&0&10
+
+--- Wintab32.dll ---
+System32\Wintab32.dll: True | SysWOW64\Wintab32.dll: True
+
+--- Dispositivos Tableta / Pen detectados ---
+Nombre: Dispositivo de entrada USB | Fab: (Dispositivos de sistema estándar) | Estado: OK | IDs: USB\VID_28BD&PID_093C&REV_0000&MI_01; USB\VID_28BD&PID_093C&MI_01
+Nombre: Dispositivo de entrada USB | Fab: (Dispositivos de sistema estándar) | Estado: OK | IDs: USB\VID_28BD&PID_093C&REV_0000&MI_00; USB\VID_28BD&PID_093C&MI_00
+Nombre: Dispositivo de teclado HID | Fab: (Teclados estándar) | Estado: OK | IDs: HID\VID_28BD&PID_093C&REV_0000&MI_00&Col03; HID\VID_28BD&PID_093C&MI_00&Col03; HID\VID_28BD&UP:0001_U:0006; HID_DEVICE_SYSTEM_KEYBOARD; HID_DEVICE_UP:0001_U:0006; HID_DEVICE
+Nombre: Mouse compatible con HID | Fab: Microsoft | Estado: OK | IDs: HID\VID_28BD&PID_093C&REV_0000&MI_00&Col02; HID\VID_28BD&PID_093C&MI_00&Col02; HID\VID_28BD&UP:0001_U:0002; HID_DEVICE_SYSTEM_MOUSE; HID_DEVICE_UP:0001_U:0002; HID_DEVICE
+Nombre: Mouse compatible con HID | Fab: Microsoft | Estado: OK | IDs: HID\VID_28BD&PID_093C&REV_0000&MI_00&Col01; HID\VID_28BD&PID_093C&MI_00&Col01; HID\VID_28BD&UP:0001_U:0002; HID_DEVICE_SYSTEM_MOUSE; HID_DEVICE_UP:0001_U:0002; HID_DEVICE
+Nombre: Dispositivo definido por el proveedor compatible con HID | Fab: (Dispositivos de sistema estándar) | Estado: OK | IDs: HID\VID_28BD&PID_093C&REV_0000&MI_01&Col02; HID\VID_28BD&PID_093C&MI_01&Col02; HID\VID_28BD&UP:FF03_U:0000; HID_DEVICE_UP:FF03_U:0000; HID_DEVICE_UPR:FF00-FFFF; HID_DEVICE
+Nombre: HID-Compliant Mouse | Fab: Hanvon Ugee Technology | Estado: OK | IDs: HID\hid&Col01; HID\VID_00FF&UP:0001_U:0002; HID_DEVICE_SYSTEM_MOUSE; HID_DEVICE_UP:0001_U:0002; HID_DEVICE
+Nombre: HID-Compliant Mouse | Fab: Hanvon Ugee Technology | Estado: OK | IDs: HID\hid&Col01; HID\VID_00FF&UP:0001_U:0002; HID_DEVICE_SYSTEM_MOUSE; HID_DEVICE_UP:0001_U:0002; HID_DEVICE
+Nombre: Dispositivo definido por el proveedor compatible con HID | Fab: (Dispositivos de sistema estándar) | Estado: OK | IDs: HID\VID_28BD&PID_093C&REV_0000&MI_02; HID\VID_28BD&PID_093C&MI_02; HID\VID_28BD&UP:FF0A_U:0001; HID_DEVICE_UP:FF0A_U:0001; HID_DEVICE_UPR:FF00-FFFF; HID_DEVICE
+Nombre: Dispositivo compuesto USB | Fab: (Controladora de host USB estándar) | Estado: OK | IDs: USB\VID_28BD&PID_093C&REV_0000; USB\VID_28BD&PID_093C
+Nombre: Pantalla táctil compatible con HID | Fab: (Dispositivos de sistema estándar) | Estado: OK | IDs: HID\VID_28BD&PID_093C&REV_0000&MI_01&Col01; HID\VID_28BD&PID_093C&MI_01&Col01; HID\VID_28BD&UP:000D_U:0004; HID_DEVICE_UP:000D_U:0004; HID_DEVICE
+Nombre: Pentablet HID | Fab: Pentablet HID 1.1 | Estado: OK | IDs: pentablet\hid
+Nombre: Pentablet HID | Fab: Pentablet HID 1.1 | Estado: OK | IDs: pentablet\hid
+Nombre: Dispositivo de entrada USB | Fab: (Dispositivos de sistema estándar) | Estado: OK | IDs: USB\VID_28BD&PID_093C&REV_0000&MI_02; USB\VID_28BD&PID_093C&MI_02
+
+--- Controladores firmados Tableta / Pen ---
+Driver: HID-compliant digitizer | VersiÃ³n: 10.0.22621.3672 (2006-06-20) | INF: input.inf
+Driver: HID-compliant digitizer | VersiÃ³n: 10.0.22621.3672 (2006-06-20) | INF: input.inf
+Driver: HID-Compliant Mouse | VersiÃ³n: 14.27.40.873 (2021-05-24) | INF: oem64.inf
+Driver: Pentablet HID | VersiÃ³n: 6.1.7600.16385 (2023-09-18) | INF: oem63.inf
+Driver: HID-compliant digitizer | VersiÃ³n: 10.0.22621.3672 (2006-06-20) | INF: input.inf
+Driver: HID-compliant digitizer | VersiÃ³n: 10.0.22621.3672 (2006-06-20) | INF: input.inf
+Driver: HID-Compliant Mouse | VersiÃ³n: 14.27.40.873 (2021-05-24) | INF: oem64.inf
+Driver: Pentablet HID | VersiÃ³n: 6.1.7600.16385 (2023-09-18) | INF: oem63.inf

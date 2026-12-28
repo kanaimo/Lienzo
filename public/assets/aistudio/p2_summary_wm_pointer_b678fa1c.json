@@ -1,0 +1,47 @@
+{
+  "os": "Windows 10.0 Build 22631",
+  "qt_active_backend": "wm_pointer",
+  "total_samples": 8309,
+  "routes": [
+    {
+      "route": "Qt_WM_POINTER",
+      "total_samples": 1449,
+      "historical_samples": 0,
+      "coalesced_events": 0,
+      "duration_sec": 12.6325,
+      "effective_hz": 114.7038,
+      "seen_pressure": true,
+      "min_pressure": 0.0000,
+      "max_pressure": 0.8701,
+      "seen_tilt": true,
+      "seen_azimuth": true,
+      "seen_twist": false,
+      "seen_hover": true,
+      "seen_buttons": true,
+      "avg_process_us": 5.7723,
+      "avg_queue_us": 0.5376,
+      "avg_internal_present_ms": 7.1933,
+      "p95_internal_present_ms": 15.6924
+    },
+    {
+      "route": "Win32_Raw_WM_POINTER",
+      "total_samples": 6860,
+      "historical_samples": 8,
+      "coalesced_events": 16,
+      "duration_sec": 17.1405,
+      "effective_hz": 400.2212,
+      "seen_pressure": true,
+      "min_pressure": 0.0000,
+      "max_pressure": 0.8701,
+      "seen_tilt": true,
+      "seen_azimuth": false,
+      "seen_twist": false,
+      "seen_hover": true,
+      "seen_buttons": true,
+      "avg_process_us": 323.7233,
+      "avg_queue_us": 0.0000,
+      "avg_internal_present_ms": -1.0000,
+      "p95_internal_present_ms": -1.0000
+    }
+  ]
+}

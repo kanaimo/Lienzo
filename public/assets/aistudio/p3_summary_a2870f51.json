@@ -1,0 +1,1178 @@
+{
+  "os": "Windows 10.0 (Build 22631)",
+  "rhi_backend": "D3D11",
+  "gpu_device": "Intel(R) Iris(R) Xe Graphics",
+  "max_process_ram_mb": 186.1719,
+  "deterministic_suite": [
+    {
+      "test_id": "inking_fast_400hz",
+      "preset_id": "inking_gpen",
+      "family": "Inking",
+      "tip_kind": "ProceduralCircle",
+      "input_rate_hz": 400.0000,
+      "samples": 180,
+      "dabs": 2195,
+      "total_cpu_ms": 11.2853,
+      "raster_ms": 11.1358,
+      "dirty_tiles_touched": 10,
+      "surface_cpu_mb": 2.7500,
+      "coverage_pct": 0.6218,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    },
+    {
+      "test_id": "inking_fast_115hz",
+      "preset_id": "inking_gpen",
+      "family": "Inking",
+      "tip_kind": "ProceduralCircle",
+      "input_rate_hz": 115.0000,
+      "samples": 51,
+      "dabs": 2195,
+      "total_cpu_ms": 8.3380,
+      "raster_ms": 8.2917,
+      "dirty_tiles_touched": 10,
+      "surface_cpu_mb": 2.7500,
+      "coverage_pct": 0.6220,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    },
+    {
+      "test_id": "inking_circle_400hz",
+      "preset_id": "inking_gpen",
+      "family": "Inking",
+      "tip_kind": "ProceduralCircle",
+      "input_rate_hz": 400.0000,
+      "samples": 320,
+      "dabs": 1681,
+      "total_cpu_ms": 10.1059,
+      "raster_ms": 9.9019,
+      "dirty_tiles_touched": 6,
+      "surface_cpu_mb": 1.7500,
+      "coverage_pct": 0.4801,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    },
+    {
+      "test_id": "pencil_zigzag_400hz",
+      "preset_id": "pencil_2b",
+      "family": "TexturedPencil",
+      "tip_kind": "BitmapGraphite",
+      "input_rate_hz": 400.0000,
+      "samples": 320,
+      "dabs": 814,
+      "total_cpu_ms": 43.5138,
+      "raster_ms": 43.2354,
+      "dirty_tiles_touched": 10,
+      "surface_cpu_mb": 2.7500,
+      "coverage_pct": 1.9799,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    },
+    {
+      "test_id": "airbrush_circle_400hz",
+      "preset_id": "airbrush_soft",
+      "family": "Airbrush",
+      "tip_kind": "ProceduralCircle",
+      "input_rate_hz": 400.0000,
+      "samples": 320,
+      "dabs": 188,
+      "total_cpu_ms": 51.8615,
+      "raster_ms": 51.6317,
+      "dirty_tiles_touched": 6,
+      "surface_cpu_mb": 1.7500,
+      "coverage_pct": 2.5307,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    },
+    {
+      "test_id": "smudge_cross_400hz",
+      "preset_id": "smudge_blend",
+      "family": "SmudgeMix",
+      "tip_kind": "BitmapBristle",
+      "input_rate_hz": 400.0000,
+      "samples": 320,
+      "dabs": 128,
+      "total_cpu_ms": 9.0692,
+      "raster_ms": 8.9442,
+      "dirty_tiles_touched": 5,
+      "surface_cpu_mb": 1.7500,
+      "coverage_pct": 3.3694,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    },
+    {
+      "test_id": "inking_no_pressure_axis",
+      "preset_id": "inking_gpen",
+      "family": "Inking",
+      "tip_kind": "ProceduralCircle",
+      "input_rate_hz": 200.0000,
+      "samples": 160,
+      "dabs": 985,
+      "total_cpu_ms": 9.8209,
+      "raster_ms": 9.7343,
+      "dirty_tiles_touched": 6,
+      "surface_cpu_mb": 1.7500,
+      "coverage_pct": 0.7671,
+      "deterministic_match": true,
+      "missing_axis_safe": true
+    }
+  ],
+  "live_strokes": [
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 106,
+      "historical_samples": 12,
+      "dabs": 1094,
+      "avg_step_ms": 0.0325,
+      "max_step_ms": 0.3751,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 692,
+      "historical_samples": 0,
+      "dabs": 1223,
+      "avg_step_ms": 0.0086,
+      "max_step_ms": 0.2752,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 232,
+      "historical_samples": 0,
+      "dabs": 340,
+      "avg_step_ms": 0.0074,
+      "max_step_ms": 0.0850,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 246,
+      "historical_samples": 0,
+      "dabs": 231,
+      "avg_step_ms": 0.0090,
+      "max_step_ms": 0.2973,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 356,
+      "historical_samples": 0,
+      "dabs": 604,
+      "avg_step_ms": 0.0129,
+      "max_step_ms": 0.3057,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 304,
+      "historical_samples": 0,
+      "dabs": 648,
+      "avg_step_ms": 0.0124,
+      "max_step_ms": 0.1708,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 252,
+      "historical_samples": 0,
+      "dabs": 453,
+      "avg_step_ms": 0.0112,
+      "max_step_ms": 0.0936,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 120,
+      "historical_samples": 2,
+      "dabs": 279,
+      "avg_step_ms": 0.0149,
+      "max_step_ms": 0.3928,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 192,
+      "historical_samples": 0,
+      "dabs": 761,
+      "avg_step_ms": 0.0122,
+      "max_step_ms": 0.0724,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 298,
+      "historical_samples": 0,
+      "dabs": 875,
+      "avg_step_ms": 0.0099,
+      "max_step_ms": 0.0875,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 34,
+      "historical_samples": 0,
+      "dabs": 86,
+      "avg_step_ms": 0.0173,
+      "max_step_ms": 0.1377,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 350,
+      "historical_samples": 0,
+      "dabs": 577,
+      "avg_step_ms": 0.0102,
+      "max_step_ms": 0.3603,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 236,
+      "historical_samples": 0,
+      "dabs": 706,
+      "avg_step_ms": 0.0142,
+      "max_step_ms": 0.1974,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 182,
+      "historical_samples": 0,
+      "dabs": 517,
+      "avg_step_ms": 0.0131,
+      "max_step_ms": 0.1337,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 92,
+      "historical_samples": 0,
+      "dabs": 332,
+      "avg_step_ms": 0.0173,
+      "max_step_ms": 0.2962,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 442,
+      "historical_samples": 2,
+      "dabs": 1120,
+      "avg_step_ms": 0.0162,
+      "max_step_ms": 0.1294,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 222,
+      "historical_samples": 0,
+      "dabs": 491,
+      "avg_step_ms": 0.0166,
+      "max_step_ms": 0.2474,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 70,
+      "historical_samples": 0,
+      "dabs": 165,
+      "avg_step_ms": 0.1118,
+      "max_step_ms": 0.7685,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 208,
+      "historical_samples": 2,
+      "dabs": 363,
+      "avg_step_ms": 0.0885,
+      "max_step_ms": 0.5406,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 92,
+      "historical_samples": 2,
+      "dabs": 166,
+      "avg_step_ms": 0.0938,
+      "max_step_ms": 0.3711,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 294,
+      "historical_samples": 0,
+      "dabs": 220,
+      "avg_step_ms": 0.0680,
+      "max_step_ms": 0.4942,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 204,
+      "historical_samples": 0,
+      "dabs": 142,
+      "avg_step_ms": 0.0561,
+      "max_step_ms": 0.5864,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 196,
+      "historical_samples": 0,
+      "dabs": 138,
+      "avg_step_ms": 0.0477,
+      "max_step_ms": 0.4002,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 32,
+      "historical_samples": 0,
+      "dabs": 81,
+      "avg_step_ms": 0.1194,
+      "max_step_ms": 0.3734,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 28,
+      "historical_samples": 0,
+      "dabs": 54,
+      "avg_step_ms": 0.0926,
+      "max_step_ms": 0.3690,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 36,
+      "historical_samples": 0,
+      "dabs": 69,
+      "avg_step_ms": 0.0959,
+      "max_step_ms": 0.6246,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 138,
+      "historical_samples": 0,
+      "dabs": 95,
+      "avg_step_ms": 0.0419,
+      "max_step_ms": 0.2813,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 62,
+      "historical_samples": 0,
+      "dabs": 60,
+      "avg_step_ms": 0.0516,
+      "max_step_ms": 0.3022,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 34,
+      "historical_samples": 0,
+      "dabs": 65,
+      "avg_step_ms": 0.0912,
+      "max_step_ms": 0.2660,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 32,
+      "historical_samples": 0,
+      "dabs": 60,
+      "avg_step_ms": 0.0636,
+      "max_step_ms": 0.2199,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 54,
+      "historical_samples": 0,
+      "dabs": 69,
+      "avg_step_ms": 0.0830,
+      "max_step_ms": 0.2933,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 172,
+      "historical_samples": 0,
+      "dabs": 93,
+      "avg_step_ms": 0.0366,
+      "max_step_ms": 0.3593,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 42,
+      "historical_samples": 0,
+      "dabs": 32,
+      "avg_step_ms": 0.0439,
+      "max_step_ms": 0.1453,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 48,
+      "historical_samples": 0,
+      "dabs": 56,
+      "avg_step_ms": 0.0732,
+      "max_step_ms": 0.6485,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 224,
+      "historical_samples": 0,
+      "dabs": 96,
+      "avg_step_ms": 0.0285,
+      "max_step_ms": 0.4337,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 64,
+      "historical_samples": 0,
+      "dabs": 55,
+      "avg_step_ms": 0.0496,
+      "max_step_ms": 0.3013,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 70,
+      "historical_samples": 0,
+      "dabs": 42,
+      "avg_step_ms": 0.0405,
+      "max_step_ms": 0.3556,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 166,
+      "historical_samples": 2,
+      "dabs": 47,
+      "avg_step_ms": 0.0256,
+      "max_step_ms": 0.1810,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 94,
+      "historical_samples": 0,
+      "dabs": 33,
+      "avg_step_ms": 0.0370,
+      "max_step_ms": 0.3570,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 186,
+      "historical_samples": 4,
+      "dabs": 63,
+      "avg_step_ms": 0.0385,
+      "max_step_ms": 0.3705,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 60,
+      "historical_samples": 2,
+      "dabs": 38,
+      "avg_step_ms": 0.0485,
+      "max_step_ms": 0.2024,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 218,
+      "historical_samples": 2,
+      "dabs": 88,
+      "avg_step_ms": 0.0378,
+      "max_step_ms": 0.2622,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 204,
+      "historical_samples": 0,
+      "dabs": 75,
+      "avg_step_ms": 0.0364,
+      "max_step_ms": 0.3368,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 92,
+      "historical_samples": 0,
+      "dabs": 34,
+      "avg_step_ms": 0.0400,
+      "max_step_ms": 0.3762,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 172,
+      "historical_samples": 2,
+      "dabs": 65,
+      "avg_step_ms": 0.0441,
+      "max_step_ms": 0.3022,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 156,
+      "historical_samples": 0,
+      "dabs": 104,
+      "avg_step_ms": 0.0665,
+      "max_step_ms": 0.4320,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 204,
+      "historical_samples": 0,
+      "dabs": 47,
+      "avg_step_ms": 0.0234,
+      "max_step_ms": 0.1281,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 50,
+      "historical_samples": 2,
+      "dabs": 96,
+      "avg_step_ms": 0.1174,
+      "max_step_ms": 0.5669,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 252,
+      "historical_samples": 0,
+      "dabs": 201,
+      "avg_step_ms": 0.0568,
+      "max_step_ms": 0.8529,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 146,
+      "historical_samples": 4,
+      "dabs": 206,
+      "avg_step_ms": 0.1071,
+      "max_step_ms": 1.1248,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 56,
+      "historical_samples": 8,
+      "dabs": 178,
+      "avg_step_ms": 0.2411,
+      "max_step_ms": 1.7857,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 132,
+      "historical_samples": 4,
+      "dabs": 219,
+      "avg_step_ms": 0.1306,
+      "max_step_ms": 0.8193,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 64,
+      "historical_samples": 0,
+      "dabs": 117,
+      "avg_step_ms": 0.1572,
+      "max_step_ms": 0.9376,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 276,
+      "historical_samples": 4,
+      "dabs": 243,
+      "avg_step_ms": 0.0870,
+      "max_step_ms": 0.9343,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 66,
+      "historical_samples": 0,
+      "dabs": 137,
+      "avg_step_ms": 0.1484,
+      "max_step_ms": 0.9326,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 76,
+      "historical_samples": 0,
+      "dabs": 169,
+      "avg_step_ms": 0.1303,
+      "max_step_ms": 0.4858,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 412,
+      "historical_samples": 0,
+      "dabs": 501,
+      "avg_step_ms": 0.0759,
+      "max_step_ms": 0.9401,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 140,
+      "historical_samples": 0,
+      "dabs": 212,
+      "avg_step_ms": 0.0712,
+      "max_step_ms": 0.4568,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 242,
+      "historical_samples": 0,
+      "dabs": 235,
+      "avg_step_ms": 0.0914,
+      "max_step_ms": 0.6296,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 370,
+      "historical_samples": 10,
+      "dabs": 466,
+      "avg_step_ms": 0.1057,
+      "max_step_ms": 0.5662,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "airbrush_soft",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 252,
+      "historical_samples": 2,
+      "dabs": 163,
+      "avg_step_ms": 0.1815,
+      "max_step_ms": 1.1200,
+      "dirty_tiles": 5
+    },
+    {
+      "preset_id": "airbrush_soft",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 650,
+      "historical_samples": 36,
+      "dabs": 746,
+      "avg_step_ms": 0.6888,
+      "max_step_ms": 4.5862,
+      "dirty_tiles": 7
+    },
+    {
+      "preset_id": "airbrush_soft",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 304,
+      "historical_samples": 50,
+      "dabs": 333,
+      "avg_step_ms": 0.7389,
+      "max_step_ms": 7.8753,
+      "dirty_tiles": 5
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 500,
+      "historical_samples": 6,
+      "dabs": 310,
+      "avg_step_ms": 0.0793,
+      "max_step_ms": 1.1891,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 312,
+      "historical_samples": 0,
+      "dabs": 160,
+      "avg_step_ms": 0.0645,
+      "max_step_ms": 0.5395,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 892,
+      "historical_samples": 4,
+      "dabs": 566,
+      "avg_step_ms": 0.0873,
+      "max_step_ms": 0.7668,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 812,
+      "historical_samples": 0,
+      "dabs": 661,
+      "avg_step_ms": 0.0968,
+      "max_step_ms": 1.0773,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 590,
+      "historical_samples": 0,
+      "dabs": 587,
+      "avg_step_ms": 0.1099,
+      "max_step_ms": 0.7566,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 1026,
+      "historical_samples": 0,
+      "dabs": 637,
+      "avg_step_ms": 0.2916,
+      "max_step_ms": 1.8623,
+      "dirty_tiles": 6
+    },
+    {
+      "preset_id": "pencil_2b",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 1358,
+      "historical_samples": 2,
+      "dabs": 995,
+      "avg_step_ms": 0.3549,
+      "max_step_ms": 3.2704,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 774,
+      "historical_samples": 2,
+      "dabs": 566,
+      "avg_step_ms": 0.1104,
+      "max_step_ms": 0.8757,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 700,
+      "historical_samples": 2,
+      "dabs": 567,
+      "avg_step_ms": 0.1184,
+      "max_step_ms": 0.7072,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 418,
+      "historical_samples": 0,
+      "dabs": 407,
+      "avg_step_ms": 0.1437,
+      "max_step_ms": 1.5130,
+      "dirty_tiles": 5
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 498,
+      "historical_samples": 0,
+      "dabs": 340,
+      "avg_step_ms": 0.0863,
+      "max_step_ms": 0.4990,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 288,
+      "historical_samples": 0,
+      "dabs": 297,
+      "avg_step_ms": 0.1305,
+      "max_step_ms": 0.9627,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 314,
+      "historical_samples": 0,
+      "dabs": 62,
+      "avg_step_ms": 0.0214,
+      "max_step_ms": 0.2325,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 254,
+      "historical_samples": 0,
+      "dabs": 47,
+      "avg_step_ms": 0.0265,
+      "max_step_ms": 0.3049,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 494,
+      "historical_samples": 0,
+      "dabs": 274,
+      "avg_step_ms": 0.0749,
+      "max_step_ms": 0.4833,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 342,
+      "historical_samples": 0,
+      "dabs": 205,
+      "avg_step_ms": 0.0844,
+      "max_step_ms": 0.5261,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 454,
+      "historical_samples": 2,
+      "dabs": 277,
+      "avg_step_ms": 0.0937,
+      "max_step_ms": 0.6213,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "smudge_blend",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 586,
+      "historical_samples": 0,
+      "dabs": 413,
+      "avg_step_ms": 0.1066,
+      "max_step_ms": 0.5937,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 616,
+      "historical_samples": 0,
+      "dabs": 2089,
+      "avg_step_ms": 0.0182,
+      "max_step_ms": 0.1727,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 556,
+      "historical_samples": 0,
+      "dabs": 1677,
+      "avg_step_ms": 0.0234,
+      "max_step_ms": 0.3529,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 496,
+      "historical_samples": 0,
+      "dabs": 917,
+      "avg_step_ms": 0.0156,
+      "max_step_ms": 0.1132,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 66,
+      "historical_samples": 0,
+      "dabs": 231,
+      "avg_step_ms": 0.0147,
+      "max_step_ms": 0.0501,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 46,
+      "historical_samples": 0,
+      "dabs": 180,
+      "avg_step_ms": 0.0245,
+      "max_step_ms": 0.2928,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 36,
+      "historical_samples": 0,
+      "dabs": 177,
+      "avg_step_ms": 0.0222,
+      "max_step_ms": 0.1369,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 56,
+      "historical_samples": 0,
+      "dabs": 208,
+      "avg_step_ms": 0.0183,
+      "max_step_ms": 0.0754,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 20,
+      "historical_samples": 0,
+      "dabs": 57,
+      "avg_step_ms": 0.0253,
+      "max_step_ms": 0.3227,
+      "dirty_tiles": 1
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 38,
+      "historical_samples": 0,
+      "dabs": 315,
+      "avg_step_ms": 0.0358,
+      "max_step_ms": 0.2176,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 34,
+      "historical_samples": 0,
+      "dabs": 243,
+      "avg_step_ms": 0.0230,
+      "max_step_ms": 0.0981,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 42,
+      "historical_samples": 0,
+      "dabs": 492,
+      "avg_step_ms": 0.0350,
+      "max_step_ms": 0.2190,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 136,
+      "historical_samples": 0,
+      "dabs": 466,
+      "avg_step_ms": 0.0173,
+      "max_step_ms": 0.1418,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 436,
+      "historical_samples": 0,
+      "dabs": 1652,
+      "avg_step_ms": 0.0247,
+      "max_step_ms": 0.2164,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 324,
+      "historical_samples": 0,
+      "dabs": 726,
+      "avg_step_ms": 0.0227,
+      "max_step_ms": 0.1891,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 818,
+      "historical_samples": 2,
+      "dabs": 5441,
+      "avg_step_ms": 0.0375,
+      "max_step_ms": 0.2924,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 1210,
+      "historical_samples": 0,
+      "dabs": 5126,
+      "avg_step_ms": 0.0216,
+      "max_step_ms": 0.3356,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 510,
+      "historical_samples": 0,
+      "dabs": 1858,
+      "avg_step_ms": 0.0272,
+      "max_step_ms": 0.3329,
+      "dirty_tiles": 4
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 110,
+      "historical_samples": 0,
+      "dabs": 264,
+      "avg_step_ms": 0.0245,
+      "max_step_ms": 0.3608,
+      "dirty_tiles": 3
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 174,
+      "historical_samples": 0,
+      "dabs": 436,
+      "avg_step_ms": 0.0220,
+      "max_step_ms": 0.1315,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 222,
+      "historical_samples": 0,
+      "dabs": 959,
+      "avg_step_ms": 0.0315,
+      "max_step_ms": 0.3037,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 130,
+      "historical_samples": 0,
+      "dabs": 381,
+      "avg_step_ms": 0.0222,
+      "max_step_ms": 0.4732,
+      "dirty_tiles": 2
+    },
+    {
+      "preset_id": "inking_gpen",
+      "input_source": "Win32_WM_POINTER_History",
+      "samples": 660,
+      "historical_samples": 0,
+      "dabs": 5142,
+      "avg_step_ms": 0.0511,
+      "max_step_ms": 0.3503,
+      "dirty_tiles": 4
+    }
+  ],
+  "compatibility_reports": [
+    {
+      "preset_id": "inking_gpen",
+      "backend_type": "NativeRasterV1",
+      "conserved_count": 7,
+      "missing_hardware_axes": ["twist (ausente en hardware/driver)"]
+    },
+    {
+      "preset_id": "pencil_2b",
+      "backend_type": "NativeRasterV1",
+      "conserved_count": 9,
+      "missing_hardware_axes": ["twist (ausente en hardware/driver)"]
+    },
+    {
+      "preset_id": "airbrush_soft",
+      "backend_type": "NativeRasterV1",
+      "conserved_count": 7,
+      "missing_hardware_axes": ["twist (ausente en hardware/driver)"]
+    },
+    {
+      "preset_id": "smudge_blend",
+      "backend_type": "NativeRasterV1",
+      "conserved_count": 9,
+      "missing_hardware_axes": ["twist (ausente en hardware/driver)"]
+    }
+  ]
+}

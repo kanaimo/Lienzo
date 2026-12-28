@@ -1,0 +1,167 @@
+#include "SurfaceSystem.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace studio {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+inline float clamp01(float v) noexcept {
+    return std::max(0.0f, std::min(1.0f, v));
+}
+
+inline std::uint32_t periodicHash(int x, int y, int period) noexcept {
+    const int px = ((x % period) + period) % period;
+    const int py = ((y % period) + period) % period;
+    std::uint32_t h = static_cast<std::uint32_t>(px) * 374761393u +
+                      static_cast<std::uint32_t>(py) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+inline float periodicNoise(double x, double y, int period) noexcept {
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const float fx = static_cast<float>(x - ix);
+    const float fy = static_cast<float>(y - iy);
+    const float sx = fx * fx * (3.0f - 2.0f * fx);
+    const float sy = fy * fy * (3.0f - 2.0f * fy);
+
+    const float v00 = static_cast<float>(periodicHash(ix, iy, period) & 0xFFFFu) / 65535.0f;
+    const float v10 = static_cast<float>(periodicHash(ix + 1, iy, period) & 0xFFFFu) / 65535.0f;
+    const float v01 = static_cast<float>(periodicHash(ix, iy + 1, period) & 0xFFFFu) / 65535.0f;
+    const float v11 = static_cast<float>(periodicHash(ix + 1, iy + 1, period) & 0xFFFFu) / 65535.0f;
+
+    const float a = v00 + (v10 - v00) * sx;
+    const float b = v01 + (v11 - v01) * sx;
+    return a + (b - a) * sy;
+}
+
+} // namespace
+
+SurfaceSystem::SurfaceSystem() {
+    bakeAllSurfaces();
+}
+
+void SurfaceSystem::bakeAllSurfaces() {
+    for (int y = 0; y < kTileDim; ++y) {
+        const double ny = static_cast<double>(y) / static_cast<double>(kTileDim);
+        for (int x = 0; x < kTileDim; ++x) {
+            const double nx = static_cast<double>(x) / static_cast<double>(kTileDim);
+            const std::size_t idx = static_cast<std::size_t>(y * kTileDim + x);
+
+            // 1. Bristol grano fino: diente sutil de alta frecuencia + fibra suave
+            const float f1 = periodicNoise(nx * 32.0, ny * 32.0, 32);
+            const float f2 = periodicNoise(nx * 64.0, ny * 64.0, 64);
+            m_bristol[idx] = clamp01(0.35f + 0.40f * f1 + 0.25f * f2);
+
+            // 2. Acuarela prensado frío: colinas y valles algodonosos + microporos
+            const float w1 = periodicNoise(nx * 16.0, ny * 16.0, 16);
+            const float w2 = periodicNoise(nx * 32.0, ny * 32.0, 32);
+            const float w3 = periodicNoise(nx * 64.0, ny * 64.0, 64);
+            m_watercolor[idx] = clamp01(0.50f * w1 + 0.32f * w2 + 0.18f * w3);
+
+            // 3. Lienzo lino: urdimbre y trama ortogonal periódica + fibra natural
+            const float warp = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 32.0 * 2.0 * kPi));
+            const float weft = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 32.0 * 2.0 * kPi));
+            const float weave = 0.55f * std::max(warp, weft) + 0.45f * (warp * weft);
+            const float linenNoise = periodicNoise(nx * 48.0, ny * 48.0, 48);
+            m_linen[idx] = clamp01(0.72f * weave + 0.28f * linenNoise);
+
+            // 4. Papel verjurado carboncillo: líneas paralelas periódicas + grano cruzado
+            const float laidLines = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 24.0 * 2.0 * kPi));
+            const float chainLines = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 4.0 * 2.0 * kPi));
+            const float tooth = periodicNoise(nx * 40.0, ny * 40.0, 40);
+            m_charcoal[idx] = clamp01(0.45f * laidLines + 0.15f * chainLines + 0.40f * tooth);
+        }
+    }
+}
+
+const std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim>&
+SurfaceSystem::bufferFor(PaperSurfaceType type) const noexcept {
+    switch (type) {
+        case PaperSurfaceType::ColdPressWatercolor: return m_watercolor;
+        case PaperSurfaceType::LinenCanvas: return m_linen;
+        case PaperSurfaceType::CharcoalLaid: return m_charcoal;
+        case PaperSurfaceType::FineBristol:
+        default:
+            return m_bristol;
+    }
+}
+
+float SurfaceSystem::sampleHeight(PaperSurfaceType type, double docX, double docY, double scale) const noexcept {
+    if (type == PaperSurfaceType::None) return 1.0f;
+
+    const double safeScale = std::clamp(scale, 0.2, 4.0);
+    const double sx = docX * safeScale;
+    const double sy = docY * safeScale;
+
+    const int ix = static_cast<int>(std::floor(sx));
+    const int iy = static_cast<int>(std::floor(sy));
+    const float fx = static_cast<float>(sx - ix);
+    const float fy = static_cast<float>(sy - iy);
+
+    auto wrapIdx = [](int v) noexcept -> int {
+        const int r = v % kTileDim;
+        return (r < 0) ? (r + kTileDim) : r;
+    };
+
+    const int x0 = wrapIdx(ix);
+    const int y0 = wrapIdx(iy);
+    const int x1 = (x0 + 1) % kTileDim;
+    const int y1 = (y0 + 1) % kTileDim;
+
+    const auto& buf = bufferFor(type);
+    const float v00 = buf[static_cast<std::size_t>(y0 * kTileDim + x0)];
+    const float v10 = buf[static_cast<std::size_t>(y0 * kTileDim + x1)];
+    const float v01 = buf[static_cast<std::size_t>(y1 * kTileDim + x0)];
+    const float v11 = buf[static_cast<std::size_t>(y1 * kTileDim + x1)];
+
+    const float a = v00 + (v10 - v00) * fx;
+    const float b = v01 + (v11 - v01) * fx;
+    return a + (b - a) * fy;
+}
+
+float SurfaceSystem::modulateMask(PaperSurfaceType type,
+                                  double docX,
+                                  double docY,
+                                  double scale,
+                                  float rawMask,
+                                  double grainStrength) const noexcept {
+    if (type == PaperSurfaceType::None || grainStrength <= 0.001) {
+        return rawMask;
+    }
+    const float strength = clamp01(static_cast<float>(grainStrength));
+    const float height = sampleHeight(type, docX, docY, scale);
+    // Presión alta en el borde interior de la punta tiende a rellenar más valle;
+    // el relieve modula la cobertura entre (1 - strength) y 1.0 + pequeño empuje.
+    const float fillBoost = rawMask * 0.25f;
+    const float relief = clamp01((height + fillBoost) * strength + (1.0f - strength));
+    return clamp01(rawMask * relief);
+}
+
+ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(PaperSurfaceType type,
+                                                int docX,
+                                                int docY,
+                                                ColorRGBA8 baseColor,
+                                                double visualStrength) const noexcept {
+    if (type == PaperSurfaceType::None || visualStrength <= 0.001) {
+        return baseColor;
+    }
+    const float h = sampleHeight(type, static_cast<double>(docX), static_cast<double>(docY), 1.0);
+    const float offset = (h - 0.5f) * 2.0f * static_cast<float>(visualStrength) * 255.0f;
+    auto clampCh = [](float v) noexcept -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(v)), 0, 255));
+    };
+    return ColorRGBA8{
+        clampCh(static_cast<float>(baseColor.r) + offset),
+        clampCh(static_cast<float>(baseColor.g) + offset),
+        clampCh(static_cast<float>(baseColor.b) + offset * 1.05f),
+        baseColor.a
+    };
+}
+
+} // namespace studio

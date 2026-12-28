@@ -1,0 +1,6 @@
+{
+  "name": "Provisional — Prototipos Fase 1",
+  "description": "Paquete de descarga e instrucciones para ejecutar los prototipos P1 y P2 en Windows 11.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

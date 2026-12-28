@@ -1,0 +1,16 @@
+metric,value,unit,passed
+initial_2000_tiles_write,5081.1080,ms,true
+incremental_100_tiles_write,244.0557,ms,true
+raw_document_size,500.0000,MB,true
+compressed_canvas_size,50.4219,MB,true
+lz4_compression_ratio,9.9163,x,true
+unique_dedup_blocks,1850,blocks,true
+lru_evictions,2156,tiles,true
+vacuum_into_export,1656.0643,ms,true
+tile_256_write,948.2864,ms,true
+tile_256_read,164.1893,ms,true
+tile_256_ratio,9.6661,x,true
+tile_512_write,1309.4600,ms,true
+tile_512_read,165.0446,ms,true
+tile_512_ratio,12.5644,x,true
+crash_recoveries,10,of_10,true

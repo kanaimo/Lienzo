@@ -1,0 +1,299 @@
+﻿{
+    "CapturedAtIso":  "2026-12-27T09:41:35.8767744-04:00",
+    "OS":  {
+               "Caption":  "Microsoft Windows 11 Pro",
+               "Version":  "10.0.22631",
+               "BuildNumber":  "22631",
+               "Architecture":  "64 bits"
+           },
+    "Memory":  {
+                   "TotalPhysicalMB":  16051.39,
+                   "FreePhysicalMB":  2561.34
+               },
+    "CPU":  {
+                "Name":  "11th Gen Intel(R) Core(TM) i5-1155G7 @ 2.50GHz",
+                "Manufacturer":  "GenuineIntel",
+                "NumberOfCores":  4,
+                "NumberOfLogicalProcessors":  8,
+                "MaxClockSpeedMHz":  2496
+            },
+    "GPUs":  [
+                 {
+                     "Name":  "Intel(R) Iris(R) Xe Graphics",
+                     "AdapterCompatibility":  "Intel Corporation",
+                     "DriverVersion":  "32.0.101.7092",
+                     "DriverDate":  "2026-09-02",
+                     "AdapterRAMBytes":  2147479552,
+                     "CurrentRefreshRate":  60,
+                     "MaxRefreshRate":  60,
+                     "MinRefreshRate":  40,
+                     "HorizontalRes":  1920,
+                     "VerticalRes":  1080,
+                     "VideoModeDescription":  "1920 x 1080 x 4294967296 colores",
+                     "PNPDeviceID":  "PCI\\VEN_8086\u0026DEV_9A49\u0026SUBSYS_89B7103C\u0026REV_03\\3\u002611583659\u00260\u002610"
+                 }
+             ],
+    "MonitorsWMI":  [
+                        {
+                            "InstanceName":  "DISPLAY\\CMN176F\\4\u00262900d7a9\u00260\u0026UID8388688_0",
+                            "MaxHorizSizeCm":  38,
+                            "MaxVertSizeCm":  21
+                        },
+                        {
+                            "InstanceName":  "DISPLAY\\UGD1611\\4\u00262900d7a9\u00260\u0026UID4145_0",
+                            "MaxHorizSizeCm":  34,
+                            "MaxVertSizeCm":  19
+                        }
+                    ],
+    "TabletPnPDevices":  [
+                             {
+                                 "Name":  "Dispositivo de entrada USB",
+                                 "Manufacturer":  "(Dispositivos de sistema estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "USB\\VID_28BD\u0026PID_093C\u0026MI_01\\6\u0026DA234A6\u00260\u00260001",
+                                 "HardwareID":  [
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_01",
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026MI_01"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Dispositivo de entrada USB",
+                                 "Manufacturer":  "(Dispositivos de sistema estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "USB\\VID_28BD\u0026PID_093C\u0026MI_00\\6\u0026DA234A6\u00260\u00260000",
+                                 "HardwareID":  [
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_00",
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026MI_00"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Dispositivo de teclado HID",
+                                 "Manufacturer":  "(Teclados estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "Keyboard",
+                                 "DeviceID":  "HID\\VID_28BD\u0026PID_093C\u0026MI_00\u0026COL03\\7\u00266597055\u00260\u00260002",
+                                 "HardwareID":  [
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_00\u0026Col03",
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026MI_00\u0026Col03",
+                                                    "HID\\VID_28BD\u0026UP:0001_U:0006",
+                                                    "HID_DEVICE_SYSTEM_KEYBOARD",
+                                                    "HID_DEVICE_UP:0001_U:0006",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Mouse compatible con HID",
+                                 "Manufacturer":  "Microsoft",
+                                 "Status":  "OK",
+                                 "PNPClass":  "Mouse",
+                                 "DeviceID":  "HID\\VID_28BD\u0026PID_093C\u0026MI_00\u0026COL02\\7\u00266597055\u00260\u00260001",
+                                 "HardwareID":  [
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_00\u0026Col02",
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026MI_00\u0026Col02",
+                                                    "HID\\VID_28BD\u0026UP:0001_U:0002",
+                                                    "HID_DEVICE_SYSTEM_MOUSE",
+                                                    "HID_DEVICE_UP:0001_U:0002",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Mouse compatible con HID",
+                                 "Manufacturer":  "Microsoft",
+                                 "Status":  "OK",
+                                 "PNPClass":  "Mouse",
+                                 "DeviceID":  "HID\\VID_28BD\u0026PID_093C\u0026MI_00\u0026COL01\\7\u00266597055\u00260\u00260000",
+                                 "HardwareID":  [
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_00\u0026Col01",
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026MI_00\u0026Col01",
+                                                    "HID\\VID_28BD\u0026UP:0001_U:0002",
+                                                    "HID_DEVICE_SYSTEM_MOUSE",
+                                                    "HID_DEVICE_UP:0001_U:0002",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Dispositivo definido por el proveedor compatible con HID",
+                                 "Manufacturer":  "(Dispositivos de sistema estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "HID\\VID_28BD\u0026PID_093C\u0026MI_01\u0026COL02\\7\u00262EC41E1E\u00260\u00260001",
+                                 "HardwareID":  [
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_01\u0026Col02",
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026MI_01\u0026Col02",
+                                                    "HID\\VID_28BD\u0026UP:FF03_U:0000",
+                                                    "HID_DEVICE_UP:FF03_U:0000",
+                                                    "HID_DEVICE_UPR:FF00-FFFF",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "HID-Compliant Mouse",
+                                 "Manufacturer":  "Hanvon Ugee Technology",
+                                 "Status":  "OK",
+                                 "PNPClass":  "Mouse",
+                                 "DeviceID":  "HID\\HID\u0026COL01\\1\u00262D595CA7\u00262\u00260000",
+                                 "HardwareID":  [
+                                                    "HID\\hid\u0026Col01",
+                                                    "HID\\VID_00FF\u0026UP:0001_U:0002",
+                                                    "HID_DEVICE_SYSTEM_MOUSE",
+                                                    "HID_DEVICE_UP:0001_U:0002",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "HID-Compliant Mouse",
+                                 "Manufacturer":  "Hanvon Ugee Technology",
+                                 "Status":  "OK",
+                                 "PNPClass":  "Mouse",
+                                 "DeviceID":  "HID\\HID\u0026COL01\\1\u00264784345\u00261\u00260000",
+                                 "HardwareID":  [
+                                                    "HID\\hid\u0026Col01",
+                                                    "HID\\VID_00FF\u0026UP:0001_U:0002",
+                                                    "HID_DEVICE_SYSTEM_MOUSE",
+                                                    "HID_DEVICE_UP:0001_U:0002",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Dispositivo definido por el proveedor compatible con HID",
+                                 "Manufacturer":  "(Dispositivos de sistema estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "HID\\VID_28BD\u0026PID_093C\u0026MI_02\\7\u00261B9401E0\u00260\u00260000",
+                                 "HardwareID":  [
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_02",
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026MI_02",
+                                                    "HID\\VID_28BD\u0026UP:FF0A_U:0001",
+                                                    "HID_DEVICE_UP:FF0A_U:0001",
+                                                    "HID_DEVICE_UPR:FF00-FFFF",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Dispositivo compuesto USB",
+                                 "Manufacturer":  "(Controladora de host USB estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "USB",
+                                 "DeviceID":  "USB\\VID_28BD\u0026PID_093C\\000000",
+                                 "HardwareID":  [
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026REV_0000",
+                                                    "USB\\VID_28BD\u0026PID_093C"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Pantalla táctil compatible con HID",
+                                 "Manufacturer":  "(Dispositivos de sistema estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "HID\\VID_28BD\u0026PID_093C\u0026MI_01\u0026COL01\\7\u00262EC41E1E\u00260\u00260000",
+                                 "HardwareID":  [
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_01\u0026Col01",
+                                                    "HID\\VID_28BD\u0026PID_093C\u0026MI_01\u0026Col01",
+                                                    "HID\\VID_28BD\u0026UP:000D_U:0004",
+                                                    "HID_DEVICE_UP:000D_U:0004",
+                                                    "HID_DEVICE"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Pentablet HID",
+                                 "Manufacturer":  "Pentablet HID 1.1",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "ROOT\\HIDCLASS\\0000",
+                                 "HardwareID":  [
+                                                    "pentablet\\hid"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Pentablet HID",
+                                 "Manufacturer":  "Pentablet HID 1.1",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "ROOT\\HIDCLASS\\0001",
+                                 "HardwareID":  [
+                                                    "pentablet\\hid"
+                                                ]
+                             },
+                             {
+                                 "Name":  "Dispositivo de entrada USB",
+                                 "Manufacturer":  "(Dispositivos de sistema estándar)",
+                                 "Status":  "OK",
+                                 "PNPClass":  "HIDClass",
+                                 "DeviceID":  "USB\\VID_28BD\u0026PID_093C\u0026MI_02\\6\u0026DA234A6\u00260\u00260002",
+                                 "HardwareID":  [
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026REV_0000\u0026MI_02",
+                                                    "USB\\VID_28BD\u0026PID_093C\u0026MI_02"
+                                                ]
+                             }
+                         ],
+    "TabletSignedDrivers":  [
+                                {
+                                    "DeviceName":  "HID-compliant digitizer",
+                                    "Manufacturer":  "(Standard system devices)",
+                                    "DriverVersion":  "10.0.22621.3672",
+                                    "DriverDate":  "2006-06-20",
+                                    "InfName":  "input.inf",
+                                    "DeviceID":  "HID\\HID\u0026COL04\\1\u00264784345\u00261\u00260003"
+                                },
+                                {
+                                    "DeviceName":  "HID-compliant digitizer",
+                                    "Manufacturer":  "(Standard system devices)",
+                                    "DriverVersion":  "10.0.22621.3672",
+                                    "DriverDate":  "2006-06-20",
+                                    "InfName":  "input.inf",
+                                    "DeviceID":  "HID\\HID\u0026COL03\\1\u00264784345\u00261\u00260002"
+                                },
+                                {
+                                    "DeviceName":  "HID-Compliant Mouse",
+                                    "Manufacturer":  "Hanvon Ugee Technology",
+                                    "DriverVersion":  "14.27.40.873",
+                                    "DriverDate":  "2021-05-24",
+                                    "InfName":  "oem64.inf",
+                                    "DeviceID":  "HID\\HID\u0026COL01\\1\u00264784345\u00261\u00260000"
+                                },
+                                {
+                                    "DeviceName":  "Pentablet HID",
+                                    "Manufacturer":  "Pentablet HID 1.1",
+                                    "DriverVersion":  "6.1.7600.16385",
+                                    "DriverDate":  "2023-09-18",
+                                    "InfName":  "oem63.inf",
+                                    "DeviceID":  "ROOT\\HIDCLASS\\0001"
+                                },
+                                {
+                                    "DeviceName":  "HID-compliant digitizer",
+                                    "Manufacturer":  "(Standard system devices)",
+                                    "DriverVersion":  "10.0.22621.3672",
+                                    "DriverDate":  "2006-06-20",
+                                    "InfName":  "input.inf",
+                                    "DeviceID":  "HID\\HID\u0026COL04\\1\u00262D595CA7\u00262\u00260003"
+                                },
+                                {
+                                    "DeviceName":  "HID-compliant digitizer",
+                                    "Manufacturer":  "(Standard system devices)",
+                                    "DriverVersion":  "10.0.22621.3672",
+                                    "DriverDate":  "2006-06-20",
+                                    "InfName":  "input.inf",
+                                    "DeviceID":  "HID\\HID\u0026COL03\\1\u00262D595CA7\u00262\u00260002"
+                                },
+                                {
+                                    "DeviceName":  "HID-Compliant Mouse",
+                                    "Manufacturer":  "Hanvon Ugee Technology",
+                                    "DriverVersion":  "14.27.40.873",
+                                    "DriverDate":  "2021-05-24",
+                                    "InfName":  "oem64.inf",
+                                    "DeviceID":  "HID\\HID\u0026COL01\\1\u00262D595CA7\u00262\u00260000"
+                                },
+                                {
+                                    "DeviceName":  "Pentablet HID",
+                                    "Manufacturer":  "Pentablet HID 1.1",
+                                    "DriverVersion":  "6.1.7600.16385",
+                                    "DriverDate":  "2023-09-18",
+                                    "InfName":  "oem63.inf",
+                                    "DeviceID":  "ROOT\\HIDCLASS\\0000"
+                                }
+                            ],
+    "Wintab32PresentSystem32":  true,
+    "Wintab32PresentSysWOW64":  true
+}

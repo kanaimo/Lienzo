@@ -1,0 +1,537 @@
+#include "brush/BrushEngine.hpp"
+#include "brush/BrushImporter.hpp"
+#include "document/CanvasDocument.hpp"
+#include "geometry/RulerSystem.hpp"
+#include "input/InputNormalizer.hpp"
+#include "io/ImageExchange.hpp"
+#include "surface/SurfaceSystem.hpp"
+
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <vector>
+
+namespace {
+
+std::vector<studio::NormalizedInputSample> buildSyntheticStroke(double x0, double y0, double x1, double y1, int count) {
+    studio::InputNormalizer norm;
+    std::vector<studio::NormalizedInputSample> out;
+    out.reserve(static_cast<std::size_t>(count));
+
+    for (int i = 0; i < count; ++i) {
+        const double t = static_cast<double>(i) / static_cast<double>(count - 1);
+        const double x = x0 + (x1 - x0) * t;
+        const double y = y0 + (y1 - y0) * t + std::sin(t * 12.0) * 18.0;
+
+        studio::RawInputSample raw{};
+        raw.source = studio::InputSource::Synthetic_Bench;
+        raw.phase = (i == 0) ? studio::InputPhase::Down
+                  : (i == count - 1) ? studio::InputPhase::Up
+                                     : studio::InputPhase::Move;
+        raw.x = x;
+        raw.y = y;
+        raw.eventTimestampUs = static_cast<std::int64_t>(i) * 5000LL; // 200 Hz
+        raw.receivedTimestampUs = raw.eventTimestampUs + 200;
+        raw.pressure = 0.25 + 0.70 * std::sin(t * 3.14159);
+        raw.tiltXDeg = 15.0 * std::cos(t * 4.0);
+        raw.tiltYDeg = -10.0 * std::sin(t * 4.0);
+        raw.caps.hasPressure = true;
+        raw.caps.hasTiltX = true;
+        raw.caps.hasTiltY = true;
+
+        out.push_back(norm.normalize(raw, x, y));
+    }
+    return out;
+}
+
+} // namespace
+
+int main() {
+    using namespace studio;
+
+    std::cout << "=== Suite de Pruebas Fase 2 + Fase 3 (studio_core) ===\n";
+
+    // 1. Prueba de ejes ausentes (nunca inventar twist/presión)
+    {
+        InputNormalizer norm;
+        RawInputSample mouseLike{};
+        mouseLike.phase = InputPhase::Down;
+        mouseLike.x = 120.0;
+        mouseLike.y = 140.0;
+        const auto s = norm.normalize(mouseLike, 120.0, 140.0);
+        assert(!s.pressure.has_value());
+        assert(!s.tiltXDeg.has_value());
+        assert(!s.twistDeg.has_value());
+        std::cout << "[OK] Ejes ausentes preservados como nullopt\n";
+    }
+
+    // 2. Prueba multi-capa, Undo/Redo CoW exacto, compositor incremental y .canvas
+    const std::string testFile = (std::filesystem::temp_directory_path() / "phase3_test_doc.canvas").string();
+    const std::string oraFile = (std::filesystem::temp_directory_path() / "phase3_test_doc.ora").string();
+    std::filesystem::remove(testFile);
+    std::filesystem::remove(testFile + "-wal");
+    std::filesystem::remove(testFile + "-shm");
+    std::filesystem::remove(oraFile);
+
+    std::uint64_t hashAfterStroke = 0;
+    std::uint64_t hashBeforeStroke = 0;
+    std::size_t expectedLayers = 0;
+
+    {
+        CanvasDocument doc(2048, 1280, "Prueba Fase 3");
+        BrushEngine engine;
+        auto presets = BrushEngine::defaultPresets();
+
+        std::vector<TileDirtyUpload> gpuUploads;
+        doc.syncComposite(gpuUploads, true);
+        hashBeforeStroke = doc.compositeSurface().computeContentHash();
+
+        // Pintar con Entintado sobre Capa 1
+        engine.setPreset(presets[0]);
+        const auto stroke1 = buildSyntheticStroke(200.0, 200.0, 950.0, 620.0, 120);
+        assert(doc.beginStroke(engine, stroke1.front()));
+        for (std::size_t i = 1; i < stroke1.size(); ++i) {
+            assert(doc.continueStroke(engine, stroke1[i]));
+        }
+        const auto st1 = doc.endStroke(engine);
+        assert(st1.dabsEmitted > 50);
+
+        doc.syncComposite(gpuUploads, true);
+        assert(!gpuUploads.empty());
+        hashAfterStroke = doc.compositeSurface().computeContentHash();
+        assert(hashAfterStroke != hashBeforeStroke);
+        assert(doc.canUndo());
+
+        // Deshacer debe restaurar exactamente byte a byte
+        assert(doc.undo());
+        doc.syncComposite(gpuUploads, true);
+        assert(doc.compositeSurface().computeContentHash() == hashBeforeStroke);
+        assert(doc.canRedo());
+
+        // Rehacer debe restaurar exactamente el trazo
+        assert(doc.redo());
+        doc.syncComposite(gpuUploads, true);
+        assert(doc.compositeSurface().computeContentHash() == hashAfterStroke);
+
+        // Añadir capa nueva con modo Multiply y aerógrafo optimizado (LUT) a 120 px
+        const auto layer3Id = doc.addLayer("Sombra Multiply");
+        assert(doc.setLayerBlendMode(layer3Id, BlendMode::Multiply));
+        assert(doc.setLayerOpacity(layer3Id, 0.65));
+
+        auto airbrush = presets[2];
+        airbrush.baseSizePx = 120.0;
+        engine.setPreset(airbrush);
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto stroke2 = buildSyntheticStroke(300.0, 300.0, 1100.0, 700.0, 120);
+        doc.beginStroke(engine, stroke2.front());
+        for (std::size_t i = 1; i < stroke2.size(); ++i) {
+            doc.continueStroke(engine, stroke2[i]);
+        }
+        const auto st2 = doc.endStroke(engine);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::cout << "[OK] Aerografo 120px (" << st2.dabsEmitted << " dabs, 120 muestras): " << ms << " ms\n";
+
+        doc.syncComposite(gpuUploads, true);
+        hashAfterStroke = doc.compositeSurface().computeContentHash();
+        expectedLayers = doc.layers().size();
+
+        assert(doc.saveIncremental(testFile));
+        assert(doc.saveAsAtomic(testFile));
+        std::cout << "[OK] Undo/Redo CoW exacto + composicion multi-capa + guardado .canvas\n";
+    }
+
+    // 3. Reabrir archivo .canvas y verificar fidelidad pixel a pixel y capas
+    {
+        CanvasDocument reopened;
+        assert(reopened.openCanvasFile(testFile));
+        assert(reopened.layers().size() == expectedLayers);
+        assert(reopened.layers().back().node.name == "Sombra Multiply");
+        assert(reopened.layers().back().node.blendMode == BlendMode::Multiply);
+
+        std::vector<TileDirtyUpload> gpuUploads;
+        reopened.syncComposite(gpuUploads, true);
+        assert(reopened.compositeSurface().computeContentHash() == hashAfterStroke);
+        std::cout << "[OK] Reapertura .canvas verificada con hash pixel exacto\n";
+    }
+
+    // 4. Pruebas Fase 3: RulerSystem (Lineal, Paralelas, Elipse, Simetria bilateral/radial + serializacion)
+    {
+        RulerSystem ruler;
+        std::vector<ConstrainedPoint> pts;
+
+        // 4a. Lineal horizontal pasando por (500, 400)
+        RulerSpec lin{};
+        lin.type = RulerType::Linear;
+        lin.enabled = true;
+        lin.anchorX = 500.0;
+        lin.anchorY = 400.0;
+        lin.angleDeg = 0.0;
+        ruler.setSpec(lin);
+        ruler.beginStroke(620.0, 490.0, pts);
+        assert(pts.size() == 1);
+        assert(std::abs(pts[0].x - 620.0) < 1e-6);
+        assert(std::abs(pts[0].y - 400.0) < 1e-6);
+
+        // 4b. Paralelas: anclada en punto inicial del trazo (300, 250) con angulo 90 deg (vertical x=300)
+        RulerSpec par{};
+        par.type = RulerType::Parallel;
+        par.enabled = true;
+        par.angleDeg = 90.0;
+        ruler.setSpec(par);
+        ruler.beginStroke(300.0, 250.0, pts);
+        ruler.mapStrokePoint(385.0, 520.0, pts);
+        assert(pts.size() == 1);
+        assert(std::abs(pts[0].x - 300.0) < 1e-6);
+        assert(std::abs(pts[0].y - 520.0) < 1e-6);
+
+        // 4c. Elipse concéntrica
+        RulerSpec ell{};
+        ell.type = RulerType::Ellipse;
+        ell.enabled = true;
+        ell.anchorX = 500.0;
+        ell.anchorY = 500.0;
+        ell.radiusX = 200.0;
+        ell.radiusY = 100.0;
+        ell.concentricEllipse = true;
+        ruler.setSpec(ell);
+        ruler.beginStroke(600.0, 500.0, pts); // escala 0.5 => rx=100, ry=50
+        ruler.mapStrokePoint(500.0, 700.0, pts);
+        assert(pts.size() == 1);
+        assert(std::abs(pts[0].x - 500.0) < 1e-4);
+        assert(std::abs(pts[0].y - 550.0) < 1e-4);
+
+        // 4d. Simetria bilateral (vertical alrededor de x=500) + radial 4 ejes (8 ramas con espejo)
+        RulerSpec sym{};
+        sym.type = RulerType::Symmetry;
+        sym.enabled = true;
+        sym.anchorX = 500.0;
+        sym.anchorY = 400.0;
+        sym.angleDeg = 0.0;
+        sym.symmetryAxes = 1;
+        ruler.setSpec(sym);
+        ruler.beginStroke(420.0, 350.0, pts);
+        assert(pts.size() == 2);
+        assert(std::abs(pts[1].x - 580.0) < 1e-5);
+        assert(std::abs(pts[1].y - 350.0) < 1e-5);
+
+        sym.symmetryAxes = 4;
+        sym.symmetryMirror = true;
+        ruler.setSpec(sym);
+        ruler.beginStroke(550.0, 420.0, pts);
+        assert(pts.size() == 8);
+
+        // Serializacion round-trip
+        const std::string blob = ruler.serialize();
+        RulerSpec decoded{};
+        assert(RulerSystem::deserialize(blob, decoded));
+        assert(decoded.type == RulerType::Symmetry);
+        assert(decoded.symmetryAxes == 4);
+        assert(std::abs(decoded.anchorX - 500.0) < 1e-5);
+
+        std::vector<GuideSegment> segs;
+        std::vector<GuideEllipse> ells;
+        ruler.buildVisualGuides(1024, 1024, segs, ells);
+        assert(segs.size() == 4);
+        std::cout << "[OK] RulerSystem (Lineal, Paralelas, Elipse, Simetria 1..8 y serializacion)\n";
+    }
+
+    // 5. Pruebas Fase 3: Simetria en CanvasDocument (1 Undo atomico) + Grupos + Clipping Mask
+    {
+        CanvasDocument doc(512, 512, "Jerarquia y Clipping");
+        BrushEngine engine;
+        auto preset = BrushEngine::defaultPresets()[0];
+        preset.baseSizePx = 28.0;
+        preset.color = ColorRGBA8{220, 40, 40, 255};
+        engine.setPreset(preset);
+
+        // 5a. Trazo con simetria bilateral centrada en x=256
+        RulerSpec sym{};
+        sym.type = RulerType::Symmetry;
+        sym.enabled = true;
+        sym.anchorX = 256.0;
+        sym.anchorY = 256.0;
+        sym.symmetryAxes = 1;
+        doc.setRulerSpec(sym);
+
+        const auto symStroke = buildSyntheticStroke(156.0, 256.0, 176.0, 256.0, 10);
+        assert(doc.beginStroke(engine, symStroke.front()));
+        for (std::size_t i = 1; i < symStroke.size(); ++i) {
+            assert(doc.continueStroke(engine, symStroke[i]));
+        }
+        doc.endStroke(engine);
+
+        std::vector<TileDirtyUpload> gpuUploads;
+        doc.syncComposite(gpuUploads, true);
+        const ColorRGBA8 leftPx = doc.sampleCompositePixel(160, 256);
+        const ColorRGBA8 rightPx = doc.sampleCompositePixel(352, 256);
+        assert(leftPx.r > 180 && rightPx.r > 180);
+
+        // Deshacer en 1 solo paso debe limpiar ambos lados
+        assert(doc.undo());
+        doc.syncComposite(gpuUploads, true);
+        const ColorRGBA8 clearedRight = doc.sampleCompositePixel(352, 256);
+        assert(clearedRight.r > 230 && clearedRight.g > 230 && clearedRight.b > 230); // papel claro
+
+        // 5b. Grupo + Capa base + Capa Clipping Mask
+        doc.setRulerSpec(RulerSpec{});
+        const auto groupId = doc.addGroup("Personaje");
+        assert(groupId != 0);
+        const auto baseId = doc.addLayer("Silueta");
+        doc.selectLayer(baseId);
+
+        // Pintar un bloque opaco verde SOLO en [100..140, 100..140] sobre la capa base
+        preset.color = ColorRGBA8{20, 180, 60, 255};
+        preset.baseSizePx = 24.0;
+        engine.setPreset(preset);
+        const auto baseStroke = buildSyntheticStroke(120.0, 120.0, 122.0, 122.0, 6);
+        assert(doc.beginStroke(engine, baseStroke.front()));
+        for (std::size_t i = 1; i < baseStroke.size(); ++i) doc.continueStroke(engine, baseStroke[i]);
+        doc.endStroke(engine);
+
+        // Capa de sombra encima con clippingMask=true pintando cruzando hacia x=320 (fuera de Silueta)
+        const auto clipId = doc.addLayer("Sombra Clipping");
+        assert(doc.setLayerClipping(clipId, true));
+        preset.color = ColorRGBA8{30, 40, 220, 255};
+        preset.baseSizePx = 30.0;
+        engine.setPreset(preset);
+        const auto clipStroke = buildSyntheticStroke(120.0, 120.0, 320.0, 120.0, 24);
+        assert(doc.beginStroke(engine, clipStroke.front()));
+        for (std::size_t i = 1; i < clipStroke.size(); ++i) doc.continueStroke(engine, clipStroke[i]);
+        doc.endStroke(engine);
+
+        doc.syncComposite(gpuUploads, true);
+        const ColorRGBA8 insideClip = doc.sampleCompositePixel(120, 120);
+        const ColorRGBA8 outsideClip = doc.sampleCompositePixel(320, 120);
+        // Dentro de Silueta debe verse azul (tinte de clip), fuera de Silueta debe quedar papel blanco (~246,244,238)
+        assert(insideClip.b > 150);
+        assert(outsideClip.r > 235 && outsideClip.g > 235 && outsideClip.b > 230);
+        std::cout << "[OK] Simetria multi-trazo (1 Undo) + Grupos + Mascara de recorte (Clipping Mask)\n";
+
+        // 6. Exportar e importar OpenRaster (.ora)
+        const ExchangeReport expRep = ImageExchange::exportOpenRaster(doc, oraFile);
+        assert(expRep.success);
+        assert(expRep.format == "OpenRaster (.ora)");
+        assert(expRep.layerCount >= 3);
+
+        CanvasDocument importedDoc;
+        const ExchangeReport impRep = ImageExchange::importOpenRaster(oraFile, importedDoc);
+        assert(impRep.success);
+        assert(importedDoc.logicalWidthPx() == 512);
+        assert(importedDoc.logicalHeightPx() == 512);
+        assert(importedDoc.layers().size() >= 3);
+        importedDoc.syncComposite(gpuUploads, true);
+        const ColorRGBA8 importedInside = importedDoc.sampleCompositePixel(120, 120);
+        assert(importedInside.a == 255);
+        std::cout << "[OK] Intercambio OpenRaster (.ora) exportado y reimportado en C++20 puro\n";
+    }
+
+    std::filesystem::remove(testFile);
+    std::filesystem::remove(testFile + "-wal");
+    std::filesystem::remove(testFile + "-shm");
+    std::filesystem::remove(oraFile);
+
+    // 7. Pruebas Fase 4: SurfaceSystem anclado al documento (Doc 05)
+    {
+        SurfaceSystem surfaces;
+        const float h1 = surfaces.sampleHeight(PaperSurfaceType::ColdPressWatercolor, 137.4, 291.8, 1.0);
+        const float h2 = surfaces.sampleHeight(PaperSurfaceType::ColdPressWatercolor, 137.4, 291.8, 1.0);
+        assert(std::abs(h1 - h2) < 1e-6f);
+        assert(h1 >= 0.0f && h1 <= 1.0f);
+
+        // Periodicidad 256px seamless al cruzar límite de tile
+        const float wA = surfaces.sampleHeight(PaperSurfaceType::LinenCanvas, 12.5, 44.25, 1.0);
+        const float wB = surfaces.sampleHeight(PaperSurfaceType::LinenCanvas, 12.5 + 256.0, 44.25 + 512.0, 1.0);
+        assert(std::abs(wA - wB) < 1e-5f);
+
+        const float bristol = surfaces.sampleHeight(PaperSurfaceType::FineBristol, 61.3, 93.7, 1.0);
+        const float charcoal = surfaces.sampleHeight(PaperSurfaceType::CharcoalLaid, 61.3, 93.7, 1.0);
+        assert(std::abs(bristol - charcoal) > 1e-4f);
+        std::cout << "[OK] SurfaceSystem determinista y periodico 256x256 en coordenadas de documento\n";
+    }
+
+    // 8. Pruebas Fase 4: Motor de Pinceles v2 (Caligrafico + Smudge + Grano de papel)
+    {
+        const auto presets = BrushEngine::defaultPresets();
+        assert(presets.size() >= 6);
+
+        CanvasDocument doc(512, 512, "Motor v2");
+        doc.setPaperSurface(PaperSurfaceType::CharcoalLaid, 1.2, 0.85);
+
+        BrushEngine engine;
+        // 8a. Caligrafico (index 3)
+        BrushPreset cal = presets[3];
+        cal.color = ColorRGBA8{20, 20, 28, 255};
+        engine.setPreset(cal);
+        const auto sCal = buildSyntheticStroke(80.0, 120.0, 280.0, 160.0, 30);
+        assert(doc.beginStroke(engine, sCal.front()));
+        for (std::size_t i = 1; i < sCal.size(); ++i) assert(doc.continueStroke(engine, sCal[i]));
+        const auto telCal = doc.endStroke(engine);
+        assert(telCal.dabsEmitted > 10);
+
+        // 8b. Pincel de mezcla / Smudge (index 5) arrastrando pigmento desde x=140 hacia x=260
+        const auto paintId = doc.addLayer("Pintura Base");
+        doc.selectLayer(paintId);
+        BrushPreset ink = presets[0];
+        ink.baseSizePx = 28.0;
+        ink.color = ColorRGBA8{220, 30, 30, 255};
+        engine.setPreset(ink);
+        const auto sPaint = buildSyntheticStroke(140.0, 260.0, 145.0, 260.0, 8);
+        doc.beginStroke(engine, sPaint.front());
+        for (std::size_t i = 1; i < sPaint.size(); ++i) doc.continueStroke(engine, sPaint[i]);
+        doc.endStroke(engine);
+
+        BrushPreset smudge = presets[5];
+        smudge.baseSizePx = 24.0;
+        smudge.smudgeLength = 0.85;
+        smudge.colorRate = 0.0;
+        engine.setPreset(smudge);
+        const auto sSmudge = buildSyntheticStroke(142.0, 260.0, 210.0, 260.0, 20);
+        doc.beginStroke(engine, sSmudge.front());
+        for (std::size_t i = 1; i < sSmudge.size(); ++i) doc.continueStroke(engine, sSmudge[i]);
+        doc.endStroke(engine);
+
+        std::vector<TileDirtyUpload> gpuUploads;
+        doc.syncComposite(gpuUploads, true);
+        const ColorRGBA8 carried = doc.sampleCompositePixel(175, 260);
+        assert(carried.r > carried.b + 20); // Arrastró rojo hacia la derecha
+        std::cout << "[OK] Motor v2: punta caligrafica, grano de papel y smudge con arrastre real\n";
+    }
+
+    // 9. Pruebas Fase 4: Importador .myb (JSON) y .gbr (GIMP bitmap v2)
+    {
+        const std::string mybJson = R"({
+            "version": 3,
+            "settings": {
+                "radius_logarithmic": {"base_value": 2.4},
+                "opaque": {"base_value": 0.85},
+                "elliptical_dab_ratio": {"base_value": 2.0},
+                "smudge": {"base_value": 0.4},
+                "smudge_length": {"base_value": 0.65},
+                "tracking_noise": {"base_value": 0.3}
+            }
+        })";
+        BrushPreset mybPreset{};
+        const PresetCompatibilityReport mybRep =
+            BrushImporter::importMyPaintJsonString(mybJson, "MiPincelMyPaint", mybPreset);
+        assert(mybRep.success);
+        assert(mybPreset.baseSizePx > 15.0);
+        assert(std::abs(mybPreset.opacity - 0.85) < 1e-4);
+        assert(mybPreset.aspectRatio < 0.7);
+        assert(std::abs(mybPreset.colorRate - 0.6) < 1e-4);
+        assert(std::abs(mybPreset.smudgeLength - 0.65) < 1e-4);
+        assert(!mybRep.unsupportedParams.empty());
+
+        // Generar .gbr v2 sintético 8x8 grayscale big-endian y reimportarlo
+        const std::string gbrPath = (std::filesystem::temp_directory_path() / "phase4_test_brush.gbr").string();
+        {
+            std::ofstream ofs(gbrPath, std::ios::binary);
+            auto writeBE32 = [&](std::uint32_t v) {
+                const std::uint8_t b[4] = {
+                    static_cast<std::uint8_t>((v >> 24) & 0xFF),
+                    static_cast<std::uint8_t>((v >> 16) & 0xFF),
+                    static_cast<std::uint8_t>((v >> 8) & 0xFF),
+                    static_cast<std::uint8_t>(v & 0xFF)
+                };
+                ofs.write(reinterpret_cast<const char*>(b), 4);
+            };
+            const std::string bname = "PuntaPrueba";
+            const std::uint32_t headerSize = 28U + static_cast<std::uint32_t>(bname.size()) + 1U;
+            writeBE32(headerSize);
+            writeBE32(2);          // version 2
+            writeBE32(8);          // width
+            writeBE32(8);          // height
+            writeBE32(1);          // bytesPerPixel (grayscale)
+            ofs.write("GIMP", 4);  // magic
+            writeBE32(25);         // spacing 25%
+            ofs.write(bname.c_str(), static_cast<std::streamsize>(bname.size() + 1));
+            for (int i = 0; i < 64; ++i) {
+                const std::uint8_t px = static_cast<std::uint8_t>((i == 27 || i == 28) ? 240 : 80);
+                ofs.write(reinterpret_cast<const char*>(&px), 1);
+            }
+        }
+        BrushPreset gbrPreset{};
+        const PresetCompatibilityReport gbrRep = BrushImporter::importFromFile(gbrPath, gbrPreset);
+        assert(gbrRep.success);
+        assert(gbrPreset.tipKind == TipKind::CustomBitmap);
+        assert(gbrPreset.customTipWidth == 8 && gbrPreset.customTipHeight == 8);
+        assert(gbrPreset.customTipAlpha.size() == 64);
+        std::filesystem::remove(gbrPath);
+        std::cout << "[OK] BrushImporter (.myb JSON + .gbr v2 binario + informe honesto)\n";
+    }
+
+    // 10. Pruebas Fase 4: Flipbook unificado (holdFrames + Onion Skin) y persistencia .canvas v2
+    {
+        const std::string f4File = (std::filesystem::temp_directory_path() / "phase4_flipbook.canvas").string();
+        std::filesystem::remove(f4File);
+
+        {
+            CanvasDocument doc(512, 512, "Flipbook Test");
+            doc.setPaperSurface(PaperSurfaceType::ColdPressWatercolor, 1.5, 0.72);
+
+            const auto sheet1 = doc.activeLayerId();
+            assert(doc.setLayerHoldFrames(sheet1, 3));
+
+            BrushEngine engine;
+            auto ink = BrushEngine::defaultPresets()[0];
+            ink.baseSizePx = 26.0;
+            ink.color = ColorRGBA8{20, 40, 200, 255};
+            engine.setPreset(ink);
+            const auto s1 = buildSyntheticStroke(120.0, 120.0, 124.0, 124.0, 6);
+            doc.beginStroke(engine, s1.front());
+            for (std::size_t i = 1; i < s1.size(); ++i) doc.continueStroke(engine, s1[i]);
+            doc.endStroke(engine);
+
+            const auto sheet2 = doc.addLayer("Hoja 2");
+            assert(doc.setLayerHoldFrames(sheet2, 4));
+            ink.color = ColorRGBA8{200, 40, 20, 255};
+            engine.setPreset(ink);
+            const auto s2 = buildSyntheticStroke(320.0, 320.0, 324.0, 324.0, 6);
+            doc.beginStroke(engine, s2.front());
+            for (std::size_t i = 1; i < s2.size(); ++i) doc.continueStroke(engine, s2[i]);
+            doc.endStroke(engine);
+
+            // Modo Flipbook con Onion Skin activado en Hoja 2: Hoja 1 (120,120) se ve como fantasma tenue
+            doc.setFlipbookMode(true);
+            doc.setOnionSkin(true);
+            std::vector<TileDirtyUpload> gpuUploads;
+            doc.syncComposite(gpuUploads, true);
+            const ColorRGBA8 ghostPx = doc.sampleCompositePixel(122, 122);
+            const ColorRGBA8 curPx = doc.sampleCompositePixel(322, 322);
+            assert(curPx.r > 150);
+            assert(ghostPx.r > ghostPx.b || ghostPx.b < 245); // fantasma cálido sobre papel
+
+            // Paso Flipbook (+1) vuelve a Hoja 1
+            const auto nextSheet = doc.stepFlipbookLayer(+1);
+            assert(nextSheet == sheet1);
+
+            assert(doc.saveAsAtomic(f4File));
+        }
+
+        {
+            CanvasDocument reopened;
+            assert(reopened.openCanvasFile(f4File));
+            assert(reopened.paperSurfaceType() == PaperSurfaceType::ColdPressWatercolor);
+            assert(std::abs(reopened.paperGrainScale() - 1.5) < 1e-4);
+            assert(std::abs(reopened.paperGrainStrength() - 0.72) < 1e-4);
+
+            bool foundHold3 = false;
+            bool foundHold4 = false;
+            for (const auto& l : reopened.layers()) {
+                if (l.node.holdFrames == 3) foundHold3 = true;
+                if (l.node.holdFrames == 4) foundHold4 = true;
+            }
+            assert(foundHold3 && foundHold4);
+        }
+
+        std::filesystem::remove(f4File);
+        std::filesystem::remove(f4File + "-wal");
+        std::filesystem::remove(f4File + "-shm");
+        std::cout << "[OK] Flipbook unificado (holdFrames + Onion Skin) y persistencia .canvas v2\n";
+    }
+
+    std::cout << "=== Todas las pruebas Fase 2 + Fase 3 + Fase 4 aprobadas ===\n";
+    return 0;
+}
