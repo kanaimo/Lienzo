@@ -962,8 +962,8 @@ void CanvasViewportItem::showActiveBrushReport() {
     caps.hasPressure = true;
     caps.hasTiltX = true;
     caps.hasTiltY = true;
-    caps.hasTilt = true;
-    caps.hasVelocity = true;
+    caps.hasAzimuth = true;
+    caps.hasTwist = false;
     const PresetCompatibilityReport rep =
         BrushEngine::buildCompatibilityReport(m_presets[static_cast<std::size_t>(m_activePresetIndex)], caps);
     m_lastExchangeReport = brushReportToVariantMap(rep);
