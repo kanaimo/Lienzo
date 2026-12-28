@@ -76,13 +76,7 @@ public:
                                      double visualStrength = 0.08) const noexcept;
 
 private:
-    void bakeAllSurfaces();
     const std::array<float, kTileDim * kTileDim>& bufferFor(PaperSurfaceType type) const noexcept;
-
-    std::array<float, kTileDim * kTileDim> m_bristol{};
-    std::array<float, kTileDim * kTileDim> m_watercolor{};
-    std::array<float, kTileDim * kTileDim> m_linen{};
-    std::array<float, kTileDim * kTileDim> m_charcoal{};
 };
 
 } // namespace studio

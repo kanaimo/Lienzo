@@ -262,7 +262,7 @@ if ($testExe) {
     Write-Host "  Verificando pruebas automaticas del nucleo (studio_core_tests)..." -ForegroundColor Cyan
     & "$testExe"
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[ERROR] Fallo en studio_core_tests." -ForegroundColor Red
+        Write-Host "[ERROR] Fallo en studio_core_tests (codigo: $LASTEXITCODE)." -ForegroundColor Red
         Read-Host "Pulsa Enter para salir"
         exit 1
     }

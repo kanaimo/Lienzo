@@ -40,55 +40,69 @@ inline float periodicNoise(double x, double y, int period) noexcept {
     return a + (b - a) * sy;
 }
 
+struct BakedSurfaces {
+    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> bristol{};
+    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> watercolor{};
+    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> linen{};
+    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> charcoal{};
+};
+
+const BakedSurfaces& sharedBakedSurfaces() {
+    static const auto* const kInstance = []() -> BakedSurfaces* {
+        auto* b = new BakedSurfaces();
+        constexpr int kDim = SurfaceSystem::kTileDim;
+        for (int y = 0; y < kDim; ++y) {
+            const double ny = static_cast<double>(y) / static_cast<double>(kDim);
+            for (int x = 0; x < kDim; ++x) {
+                const double nx = static_cast<double>(x) / static_cast<double>(kDim);
+                const std::size_t idx = static_cast<std::size_t>(y * kDim + x);
+
+                // 1. Bristol grano fino: diente sutil de alta frecuencia + fibra suave
+                const float f1 = periodicNoise(nx * 32.0, ny * 32.0, 32);
+                const float f2 = periodicNoise(nx * 64.0, ny * 64.0, 64);
+                b->bristol[idx] = clamp01(0.35f + 0.40f * f1 + 0.25f * f2);
+
+                // 2. Acuarela prensado frío: colinas y valles algodonosos + microporos
+                const float w1 = periodicNoise(nx * 16.0, ny * 16.0, 16);
+                const float w2 = periodicNoise(nx * 32.0, ny * 32.0, 32);
+                const float w3 = periodicNoise(nx * 64.0, ny * 64.0, 64);
+                b->watercolor[idx] = clamp01(0.50f * w1 + 0.32f * w2 + 0.18f * w3);
+
+                // 3. Lienzo lino: urdimbre y trama ortogonal periódica + fibra natural
+                const float warp = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 32.0 * 2.0 * kPi));
+                const float weft = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 32.0 * 2.0 * kPi));
+                const float weave = 0.55f * std::max(warp, weft) + 0.45f * (warp * weft);
+                const float linenNoise = periodicNoise(nx * 48.0, ny * 48.0, 48);
+                b->linen[idx] = clamp01(0.72f * weave + 0.28f * linenNoise);
+
+                // 4. Papel verjurado carboncillo: líneas paralelas periódicas + grano cruzado
+                const float laidLines = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 24.0 * 2.0 * kPi));
+                const float chainLines = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 4.0 * 2.0 * kPi));
+                const float tooth = periodicNoise(nx * 40.0, ny * 40.0, 40);
+                b->charcoal[idx] = clamp01(0.45f * laidLines + 0.15f * chainLines + 0.40f * tooth);
+            }
+        }
+        return b;
+    }();
+    return *kInstance;
+}
+
 } // namespace
 
 SurfaceSystem::SurfaceSystem() {
-    bakeAllSurfaces();
-}
-
-void SurfaceSystem::bakeAllSurfaces() {
-    for (int y = 0; y < kTileDim; ++y) {
-        const double ny = static_cast<double>(y) / static_cast<double>(kTileDim);
-        for (int x = 0; x < kTileDim; ++x) {
-            const double nx = static_cast<double>(x) / static_cast<double>(kTileDim);
-            const std::size_t idx = static_cast<std::size_t>(y * kTileDim + x);
-
-            // 1. Bristol grano fino: diente sutil de alta frecuencia + fibra suave
-            const float f1 = periodicNoise(nx * 32.0, ny * 32.0, 32);
-            const float f2 = periodicNoise(nx * 64.0, ny * 64.0, 64);
-            m_bristol[idx] = clamp01(0.35f + 0.40f * f1 + 0.25f * f2);
-
-            // 2. Acuarela prensado frío: colinas y valles algodonosos + microporos
-            const float w1 = periodicNoise(nx * 16.0, ny * 16.0, 16);
-            const float w2 = periodicNoise(nx * 32.0, ny * 32.0, 32);
-            const float w3 = periodicNoise(nx * 64.0, ny * 64.0, 64);
-            m_watercolor[idx] = clamp01(0.50f * w1 + 0.32f * w2 + 0.18f * w3);
-
-            // 3. Lienzo lino: urdimbre y trama ortogonal periódica + fibra natural
-            const float warp = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 32.0 * 2.0 * kPi));
-            const float weft = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 32.0 * 2.0 * kPi));
-            const float weave = 0.55f * std::max(warp, weft) + 0.45f * (warp * weft);
-            const float linenNoise = periodicNoise(nx * 48.0, ny * 48.0, 48);
-            m_linen[idx] = clamp01(0.72f * weave + 0.28f * linenNoise);
-
-            // 4. Papel verjurado carboncillo: líneas paralelas periódicas + grano cruzado
-            const float laidLines = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 24.0 * 2.0 * kPi));
-            const float chainLines = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 4.0 * 2.0 * kPi));
-            const float tooth = periodicNoise(nx * 40.0, ny * 40.0, 40);
-            m_charcoal[idx] = clamp01(0.45f * laidLines + 0.15f * chainLines + 0.40f * tooth);
-        }
-    }
+    (void)sharedBakedSurfaces();
 }
 
 const std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim>&
 SurfaceSystem::bufferFor(PaperSurfaceType type) const noexcept {
+    const auto& s = sharedBakedSurfaces();
     switch (type) {
-        case PaperSurfaceType::ColdPressWatercolor: return m_watercolor;
-        case PaperSurfaceType::LinenCanvas: return m_linen;
-        case PaperSurfaceType::CharcoalLaid: return m_charcoal;
+        case PaperSurfaceType::ColdPressWatercolor: return s.watercolor;
+        case PaperSurfaceType::LinenCanvas: return s.linen;
+        case PaperSurfaceType::CharcoalLaid: return s.charcoal;
         case PaperSurfaceType::FineBristol:
         default:
-            return m_bristol;
+            return s.bristol;
     }
 }
 
