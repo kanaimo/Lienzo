@@ -513,6 +513,12 @@ CanvasViewportItem::CanvasViewportItem(QQuickItem* parent)
         }
     });
     m_autosaveTimer.start();
+
+    m_deferredCompositeTimer.setSingleShot(true);
+    connect(&m_deferredCompositeTimer, &QTimer::timeout, this, [this]() {
+        triggerCompositeSync(true);
+        refreshTelemetryText();
+    });
 }
 
 CanvasViewportItem::DocumentTab& CanvasViewportItem::activeTab() {
@@ -1010,14 +1016,18 @@ void CanvasViewportItem::setPaperSurface(int type) {
 void CanvasViewportItem::setPaperGrainScale(qreal scale) {
     auto& doc = activeDoc();
     doc.setPaperSurface(doc.paperSurfaceType(), scale, doc.paperGrainStrength());
-    triggerCompositeSync(true);
+    if (doc.paperSurfaceType() != PaperSurfaceType::None) {
+        m_deferredCompositeTimer.start(90);
+    }
     emit documentChanged();
 }
 
 void CanvasViewportItem::setPaperGrainStrength(qreal strength) {
     auto& doc = activeDoc();
     doc.setPaperSurface(doc.paperSurfaceType(), doc.paperGrainScale(), strength);
-    triggerCompositeSync(true);
+    if (doc.paperSurfaceType() != PaperSurfaceType::None) {
+        m_deferredCompositeTimer.start(90);
+    }
     emit documentChanged();
 }
 
@@ -1860,7 +1870,7 @@ void CanvasViewportItem::toggleLayerExpanded(quint64 layerId) {
 
 void CanvasViewportItem::setLayerOpacity(quint64 layerId, qreal opacity) {
     if (activeDoc().setLayerOpacity(layerId, opacity)) {
-        triggerCompositeSync(true);
+        m_deferredCompositeTimer.start(60);
         emit layersChanged();
         emit documentChanged();
     }

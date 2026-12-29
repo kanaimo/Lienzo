@@ -332,6 +332,7 @@ double BrushEngine::nextUnitRand() noexcept {
 BrushEngine::EvalDabParams BrushEngine::evaluateSample(const NormalizedInputSample& s, double dirAngleRad) {
     EvalDabParams out{};
     const double p = s.pressure.has_value() ? *s.pressure : 1.0;
+    out.pressure01 = static_cast<float>(clamp01(p));
 
     double sizeScale = m_preset.pressureToSize.evaluate(p);
     double tiltMag = 0.0;
@@ -454,7 +455,11 @@ float BrushEngine::sampleBitmapTip(TipKind kind, float u, float v) const noexcep
     return a + (b - a) * ty;
 }
 
-float BrushEngine::sampleGrainAtDoc(double docX, double docY, float rawMask) const noexcept {
+float BrushEngine::sampleGrainAtDoc(double docX,
+                                    double docY,
+                                    float rawMask,
+                                    float pressure01,
+                                    float* outToothCeiling) const noexcept {
     // 1. Determinar qué superficie gobierna la textura:
     //    Si el documento eligió un papel activo (!= None), ese papel anclado domina;
     //    si el documento está en Liso (None) pero el pincel exige diente propio (lápiz/carboncillo), usa Bristol fino.
@@ -466,17 +471,31 @@ float BrushEngine::sampleGrainAtDoc(double docX, double docY, float rawMask) con
     } else if (m_preset.hasPaperGrain) {
         effectiveType = PaperSurfaceType::FineBristol;
     } else {
+        if (outToothCeiling) *outToothCeiling = 1.0f;
         return rawMask;
     }
 
+    const bool isWet = (m_preset.family == BrushFamily::Airbrush || m_preset.family == BrushFamily::SmudgeMix);
     const double effectiveScale = m_preset.grainScale * m_docGrainScale;
     if (m_paperSurface != nullptr) {
-        return m_paperSurface->modulateMask(effectiveType, docX, docY, effectiveScale, rawMask, effectiveStrength);
+        const float mod = m_paperSurface->modulateMask(
+            effectiveType, docX, docY, effectiveScale, rawMask, effectiveStrength, isWet, pressure01);
+        if (outToothCeiling) {
+            if (!isWet && m_paperType != PaperSurfaceType::None && effectiveStrength >= 0.45) {
+                const float h = m_paperSurface->sampleHeight(effectiveType, docX, docY, effectiveScale);
+                const float ceilMin = clamp01(0.18f + pressure01 * 0.42f);
+                *outToothCeiling = clamp01(ceilMin + (1.0f - ceilMin) * clamp01(h * 1.25f));
+            } else {
+                *outToothCeiling = 1.0f;
+            }
+        }
+        return mod;
     }
 
+    if (outToothCeiling) *outToothCeiling = 1.0f;
     // Respaldo autónomo determinista en coordenadas de documento si no se conectó SurfaceSystem
-    const float sx = static_cast<float>(docX * effectiveScale);
-    const float sy = static_cast<float>(docY * effectiveScale);
+    const float sx = static_cast<float>(docX / std::max(0.25, effectiveScale));
+    const float sy = static_cast<float>(docY / std::max(0.25, effectiveScale));
     const float g = 0.65f * valueNoise2D(sx, sy) + 0.35f * valueNoise2D(sx * 2.3f + 31.0f, sy * 2.3f + 17.0f);
     const float str = clamp01(static_cast<float>(effectiveStrength));
     return clamp01(rawMask * ((1.0f - str) + str * g));
@@ -596,14 +615,16 @@ void BrushEngine::continueStrokeMulti(TiledLayerSurface& surface,
         if (segLen > 1e-5) {
             const double ux = dx / segLen;
             const double uy = dy / segLen;
-            while (traveled + step <= segLen) {
+            int dabsInSeg = 0;
+            while (traveled + step <= segLen && dabsInSeg < 512) {
                 traveled += step;
                 const double px = ps.lastX + ux * traveled + params.scatterOffsetX;
                 const double py = ps.lastY + uy * traveled + params.scatterOffsetY;
                 stampDab(surface, ps, px, py, params, backdropSurface);
                 ++dabsThisSample;
+                ++dabsInSeg;
             }
-            ps.distanceCarryPx = traveled - segLen;
+            ps.distanceCarryPx = (dabsInSeg >= 512) ? 0.0 : (traveled - segLen);
         }
 
         const double t2 = nowUs();
@@ -758,14 +779,16 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
 
                     if (mask <= 0.001f) continue;
 
+                    float toothCeiling = 1.0f;
                     if (checkGrain && !isEraser) {
-                        mask = sampleGrainAtDoc(docX, docY, mask);
+                        mask = sampleGrainAtDoc(docX, docY, mask, params.pressure01, &toothCeiling);
                         if (mask <= 0.001f) continue;
                     }
 
                     const int idx = rowBaseIdx + lx;
                     const float prevAcc = scratch.accumAlpha[static_cast<std::size_t>(idx)];
-                    const float nextAcc = clamp01(prevAcc + (mask * flowF) * (1.0f - prevAcc));
+                    const float candidateAcc = clamp01(prevAcc + (mask * flowF) * (1.0f - prevAcc));
+                    const float nextAcc = std::max(prevAcc, std::min(toothCeiling, candidateAcc));
                     if (nextAcc <= prevAcc + 1e-4f) continue;
 
                     scratch.accumAlpha[static_cast<std::size_t>(idx)] = nextAcc;
@@ -907,7 +930,7 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
 
                     float mask = sampleBitmapTip(m_preset.tipKind, u, v);
                     if (checkGrain) {
-                        mask = sampleGrainAtDoc(docX, docY, mask);
+                        mask = sampleGrainAtDoc(docX, docY, mask, params.pressure01);
                     }
                     const float alpha = clamp01(mask * mixStrength);
                     if (alpha <= 0.002f) continue;

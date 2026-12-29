@@ -402,8 +402,9 @@ private:
     int m_lastUploadedTiles = 0;
 
     QTimer m_autosaveTimer;
+    QTimer m_deferredCompositeTimer;
     QVariantMap m_lastExchangeReport;
-    QString m_statusText = QStringLiteral("Motor v2 + Superficies de Papel");
+    QString m_statusText = QStringLiteral("Lienzo · Motor v2");
     QString m_telemetryText = QStringLiteral("Lienzo 2048×1280");
 };
 

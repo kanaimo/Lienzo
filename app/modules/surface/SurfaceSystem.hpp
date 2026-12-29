@@ -68,12 +68,22 @@ public:
                        float rawMask,
                        double grainStrength) const noexcept;
 
-    // Tinte sutil del papel físico para la capa base de papel.
+    float modulateMask(PaperSurfaceType type,
+                       double docX,
+                       double docY,
+                       double scale,
+                       float rawMask,
+                       double grainStrength,
+                       bool isWetMedium,
+                       float pressure01) const noexcept;
+
+    // Tinte y micro-relieve sutil del papel físico para la capa base de papel.
     ColorRGBA8 applySubtlePaperGrain(PaperSurfaceType type,
                                      int docX,
                                      int docY,
                                      ColorRGBA8 baseColor,
-                                     double visualStrength = 0.08) const noexcept;
+                                     double visualStrength = 0.08,
+                                     double scale = 1.0) const noexcept;
 
 private:
     const std::array<float, kTileDim * kTileDim>& bufferFor(PaperSurfaceType type) const noexcept;

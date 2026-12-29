@@ -1023,7 +1023,7 @@ void CanvasDocument::blendLayerIntoTile(std::uint8_t* dst,
 
     const int tileOriginX = col * kTileSize;
     const int tileOriginY = row * kTileSize;
-    const double visualPaperStrength = std::clamp(m_meta.paperGrainStrength * 0.075, 0.0, 0.09);
+    const double visualPaperStrength = std::clamp(m_meta.paperGrainStrength * 0.10, 0.0, 0.12);
 
     for (int y = ry0; y < ry1; ++y) {
         const std::size_t rowOff = static_cast<std::size_t>(y) * kTileSize;
@@ -1055,7 +1055,8 @@ void CanvasDocument::blendLayerIntoTile(std::uint8_t* dst,
                     tileOriginX + x,
                     docY,
                     ColorRGBA8{src[off + 0], src[off + 1], src[off + 2], src[off + 3]},
-                    visualPaperStrength);
+                    visualPaperStrength,
+                    m_meta.paperGrainScale);
                 sr = static_cast<float>(shaded.r);
                 sg = static_cast<float>(shaded.g);
                 sb = static_cast<float>(shaded.b);

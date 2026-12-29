@@ -10,20 +10,20 @@ ApplicationWindow {
     minimumWidth: 380
     minimumHeight: 540
     visible: true
-    color: currentTheme.canvasBg
+    color: m3.surfaceDim
     title: "Taller de Dibujo 2D"
 
     // Adaptación modular horizontal <-> vertical (Windows / Android)
     readonly property bool compactMode: width < 1080 || height > width * 1.02
 
-    // Escala tipográfica y táctil natural (legible sin saturar)
+    // Escala tipográfica y táctil Material Design 3 (cómoda para escritorio y táctil)
     readonly property int uiFontXs: compactMode ? 12 : 11
     readonly property int uiFontSm: compactMode ? 13 : 12
-    readonly property int uiFontMd: compactMode ? 14 : 13
-    readonly property int uiFontLg: compactMode ? 16 : 15
-    readonly property int uiBtnH: compactMode ? 36 : 30
-    readonly property int uiBtnSmH: compactMode ? 32 : 27
-    readonly property int uiSliderH: compactMode ? 26 : 20
+    readonly property int uiFontMd: compactMode ? 15 : 14
+    readonly property int uiFontLg: compactMode ? 18 : 16
+    readonly property int uiBtnH: compactMode ? 38 : 34
+    readonly property int uiBtnSmH: compactMode ? 34 : 30
+    readonly property int uiSliderH: compactMode ? 30 : 26
 
     // Estado del espacio de trabajo
     property bool zenMode: false
@@ -32,7 +32,7 @@ ApplicationWindow {
     property bool showLayerTreeDrawer: false
     property bool rulerDockerOpen: false
 
-    // Acordeones colapsables en escritorio / pestaña activa en modo compacto
+    // Acordeones en escritorio / pestaña activa en modo compacto
     property bool secColorOpen: true
     property bool secGodetOpen: true
     property bool secBrushOpen: true
@@ -53,48 +53,227 @@ ApplicationWindow {
         }
     }
 
+    // =========================================================================
+    // MATERIAL DESIGN 3 — TOKENS DE COLOR TONAL Y ELEVACIÓN
+    // =========================================================================
     readonly property var themes: [
         {
-            name: "Grafito Estudio",
-            canvasBg: "#16181F",
-            tabStripBg: "#0E1015",
-            panelBg: "#14161D",
-            cardBg: "#1E212B",
-            cardHover: "#282C38",
-            border: "#2B303E",
-            textPrimary: "#F1F5F9",
-            textSecondary: "#94A3B8",
-            accent: "#7C3AED",
-            accentSoft: "#2E2249"
+            name: "M3 Azul Tonal",
+            surfaceDim: "#111318",
+            surfaceContainerLowest: "#0C0E13",
+            surfaceContainerLow: "#191C22",
+            surfaceContainer: "#1E2128",
+            surfaceContainerHigh: "#282B33",
+            surfaceContainerHighest: "#33363F",
+            onSurface: "#E3E2E9",
+            onSurfaceVariant: "#C4C6D0",
+            primary: "#A8C7FA",
+            onPrimary: "#062E6F",
+            primaryContainer: "#22467E",
+            onPrimaryContainer: "#D6E3FF",
+            secondaryContainer: "#3A4659",
+            onSecondaryContainer: "#D6E3FF",
+            outline: "#8E9099",
+            outlineVariant: "#383B44",
+            errorContainer: "#691E24",
+            onErrorContainer: "#FFDAD6"
         },
         {
-            name: "Noche Pizarra",
-            canvasBg: "#0E1118",
-            tabStripBg: "#080A0F",
-            panelBg: "#0C0F16",
-            cardBg: "#161A26",
-            cardHover: "#202638",
-            border: "#242A3B",
-            textPrimary: "#F8FAFC",
-            textSecondary: "#9CA3AF",
-            accent: "#0284C7",
-            accentSoft: "#152F47"
+            name: "M3 Amatista",
+            surfaceDim: "#121116",
+            surfaceContainerLowest: "#0D0C11",
+            surfaceContainerLow: "#1A1920",
+            surfaceContainer: "#201F27",
+            surfaceContainerHigh: "#2B2933",
+            surfaceContainerHighest: "#36343E",
+            onSurface: "#E6E1E9",
+            onSurfaceVariant: "#CAC4D0",
+            primary: "#D0BCFF",
+            onPrimary: "#381E72",
+            primaryContainer: "#4F378B",
+            onPrimaryContainer: "#EADDFF",
+            secondaryContainer: "#4A4458",
+            onSecondaryContainer: "#E8DEF8",
+            outline: "#938F99",
+            outlineVariant: "#3F3B47",
+            errorContainer: "#691E24",
+            onErrorContainer: "#FFDAD6"
         },
         {
-            name: "Papel Cálido",
-            canvasBg: "#E6E0D4",
-            tabStripBg: "#CEC7B8",
-            panelBg: "#DDD6C8",
-            cardBg: "#D2CABE",
-            cardHover: "#C6BEB0",
-            border: "#B8AF9F",
-            textPrimary: "#1E293B",
-            textSecondary: "#57534E",
-            accent: "#B45309",
-            accentSoft: "#E5D3BA"
+            name: "M3 Papel Claro",
+            surfaceDim: "#FAF9FD",
+            surfaceContainerLowest: "#E8E8EE",
+            surfaceContainerLow: "#F3F2F8",
+            surfaceContainer: "#ECEBF2",
+            surfaceContainerHigh: "#E5E4EC",
+            surfaceContainerHighest: "#DDDCE5",
+            onSurface: "#1A1B20",
+            onSurfaceVariant: "#44474F",
+            primary: "#2F58A8",
+            onPrimary: "#FFFFFF",
+            primaryContainer: "#D8E2FF",
+            onPrimaryContainer: "#001A41",
+            secondaryContainer: "#DCE2F9",
+            onSecondaryContainer: "#151B2C",
+            outline: "#74777F",
+            outlineVariant: "#C4C6D0",
+            errorContainer: "#FFDAD6",
+            onErrorContainer: "#690005"
         }
     ]
-    readonly property var currentTheme: themes[themeIndex]
+    readonly property var m3: themes[themeIndex]
+
+    // =========================================================================
+    // MATERIAL DESIGN 3 — COMPONENTES REUTILIZABLES (PARA COHESIÓN DE SUITE)
+    // =========================================================================
+    component M3Button: Button {
+        id: btnRoot
+        property string variant: "tonal" // "filled" | "tonal" | "outlined" | "text" | "danger"
+        property bool active: false
+        property int radiusPx: 14
+        property int fontSizePx: root.uiFontXs
+        property bool boldText: false
+        property color customTextColor: "transparent"
+
+        implicitHeight: root.uiBtnSmH
+        leftPadding: 12
+        rightPadding: 12
+
+        readonly property color fillBg: {
+            if (variant === "filled" || active) return m3.primary
+            if (variant === "danger") return m3.errorContainer
+            if (variant === "tonal") return m3.surfaceContainerHigh
+            return "transparent"
+        }
+        readonly property color labelFg: {
+            if (customTextColor.a > 0.01) return customTextColor
+            if (variant === "filled" || active) return m3.onPrimary
+            if (variant === "danger") return m3.onErrorContainer
+            if (variant === "text") return m3.onSurfaceVariant
+            return m3.onSurface
+        }
+
+        background: Rectangle {
+            radius: btnRoot.radiusPx
+            color: btnRoot.fillBg
+            border.color: (btnRoot.variant === "outlined") ? m3.outlineVariant : "transparent"
+            border.width: (btnRoot.variant === "outlined") ? 1 : 0
+            opacity: btnRoot.enabled ? 1.0 : 0.42
+
+            // Capa de estado Material 3 (State Layer)
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                color: btnRoot.labelFg
+                opacity: btnRoot.pressed ? 0.14 : (btnRoot.hovered ? 0.08 : 0.0)
+                Behavior on opacity { NumberAnimation { duration: 110 } }
+            }
+        }
+
+        contentItem: Text {
+            text: btnRoot.text
+            color: btnRoot.labelFg
+            font.pixelSize: btnRoot.fontSizePx
+            font.weight: (btnRoot.boldText || btnRoot.active || btnRoot.variant === "filled") ? Font.DemiBold : Font.Medium
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            opacity: btnRoot.enabled ? 1.0 : 0.50
+        }
+    }
+
+    component M3Slider: Slider {
+        id: sldRoot
+        implicitHeight: root.uiSliderH
+        padding: 0
+
+        background: Item {
+            x: sldRoot.leftPadding
+            y: sldRoot.topPadding + (sldRoot.availableHeight - height) / 2
+            width: sldRoot.availableWidth
+            height: 6
+
+            // Pista inactiva
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                x: Math.min(parent.width, sldRoot.visualPosition * parent.width + 6)
+                width: Math.max(0, parent.width - x)
+                height: 4
+                radius: 2
+                color: m3.surfaceContainerHighest
+            }
+            // Pista activa
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                x: 0
+                width: Math.max(0, sldRoot.visualPosition * parent.width - 6)
+                height: 6
+                radius: 3
+                color: m3.primary
+            }
+        }
+
+        handle: Item {
+            x: sldRoot.leftPadding + sldRoot.visualPosition * (sldRoot.availableWidth - width)
+            y: sldRoot.topPadding + (sldRoot.availableHeight - height) / 2
+            width: 14
+            height: 24
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: sldRoot.pressed ? 3 : 4
+                height: sldRoot.pressed ? 24 : 20
+                radius: 2
+                color: m3.primary
+                Behavior on width { NumberAnimation { duration: 90 } }
+                Behavior on height { NumberAnimation { duration: 90 } }
+            }
+        }
+    }
+
+    component M3TextField: TextField {
+        id: tfRoot
+        implicitHeight: root.uiBtnH
+        color: m3.onSurface
+        placeholderTextColor: m3.onSurfaceVariant
+        font.pixelSize: root.uiFontSm
+        leftPadding: 12
+        rightPadding: 12
+        verticalAlignment: TextInput.AlignVCenter
+        background: Rectangle {
+            radius: 10
+            color: m3.surfaceContainerHighest
+            border.color: tfRoot.activeFocus ? m3.primary : m3.outlineVariant
+            border.width: tfRoot.activeFocus ? 2 : 1
+        }
+    }
+
+    component M3Switch: Switch {
+        id: swRoot
+        implicitWidth: 46
+        implicitHeight: 28
+        padding: 0
+        indicator: Rectangle {
+            implicitWidth: 46
+            implicitHeight: 26
+            x: swRoot.leftPadding
+            y: parent.height / 2 - height / 2
+            radius: 13
+            color: swRoot.checked ? m3.primary : m3.surfaceContainerHighest
+            border.color: swRoot.checked ? m3.primary : m3.outline
+            border.width: swRoot.checked ? 0 : 1.5
+
+            Rectangle {
+                x: swRoot.checked ? parent.width - width - 4 : 5
+                anchors.verticalCenter: parent.verticalCenter
+                width: swRoot.checked ? 18 : 14
+                height: swRoot.checked ? 18 : 14
+                radius: width / 2
+                color: swRoot.checked ? m3.onPrimary : m3.outline
+                Behavior on x { NumberAnimation { duration: 120 } }
+            }
+        }
+    }
 
     function syncHsvFromCanvas() {
         var c = canvas.brushColor
@@ -117,9 +296,9 @@ ApplicationWindow {
     function openLayerOptionsFor(tabItem, layerData) {
         if (!tabItem || !layerData) return
         root.popoverLayerData = layerData
-        var pt = tabItem.mapToItem(root.contentItem, 0, tabItem.height + 4)
+        var pt = tabItem.mapToItem(root.contentItem, 0, tabItem.height + 6)
         layerOptionsPopup.x = Math.max(8, Math.min(root.width - layerOptionsPopup.width - 8, pt.x))
-        layerOptionsPopup.y = Math.max(8, Math.min(root.height - 260, pt.y))
+        layerOptionsPopup.y = Math.max(8, Math.min(root.height - 290, pt.y))
         layerOptionsPopup.open()
     }
 
@@ -159,7 +338,7 @@ ApplicationWindow {
             { kind: "Vista", title: "Centrar lienzo en pantalla", actionId: "reset_cam" },
             { kind: "Vista", title: "Alternar espejo horizontal de vista", actionId: "mirror_view" },
             { kind: "Vista", title: "Alternar modo concentración (Tab)", actionId: "toggle_zen" },
-            { kind: "Vista", title: "Cambiar tema de estudio", actionId: "cycle_theme" },
+            { kind: "Vista", title: "Cambiar tema tonal M3", actionId: "cycle_theme" },
             { kind: "Regla", title: "Desactivar regla geométrica", actionId: "ruler_0" },
             { kind: "Regla", title: "Activar Regla Lineal", actionId: "ruler_1" },
             { kind: "Regla", title: "Activar Líneas Paralelas", actionId: "ruler_2" },
@@ -274,7 +453,7 @@ ApplicationWindow {
     }
 
     // =========================================================================
-    // CONTENIDO REUTILIZABLE DE ESPACIO DE PROYECTOS (PANEL FIJO O DRAWER)
+    // CAJÓN DE NAVEGACIÓN DE PROYECTOS (CONTENIDO COMPARTIDO M3)
     // =========================================================================
     Component {
         id: projectsPanelContent
@@ -284,95 +463,91 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // Cabecera
+            // Cabecera del Drawer M3
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.compactMode ? 48 : 42
+                Layout.preferredHeight: root.compactMode ? 52 : 46
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 12
+                    anchors.leftMargin: 14
                     anchors.rightMargin: 10
                     spacing: 8
                     Text {
                         text: "Proyectos"
-                        color: currentTheme.textPrimary
+                        color: m3.onSurface
                         font.pixelSize: root.uiFontMd
-                        font.bold: true
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                     }
-                    Button {
+                    M3Button {
                         text: "Carpeta"
+                        variant: "outlined"
                         implicitHeight: root.uiBtnSmH
-                        leftPadding: 10; rightPadding: 10
                         onClicked: canvas.pickVaultFolder()
-                        background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                        contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     }
-                    Button {
+                    M3Button {
                         text: root.compactMode ? "✕" : "◧"
-                        implicitWidth: root.uiBtnSmH; implicitHeight: root.uiBtnSmH
+                        variant: "text"
+                        implicitWidth: root.uiBtnSmH
+                        implicitHeight: root.uiBtnSmH
+                        fontSizePx: root.uiFontMd
                         onClicked: root.showVaultPanel = false
-                        background: Rectangle { color: parent.hovered ? currentTheme.cardHover : "transparent"; radius: 6 }
-                        contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontMd; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     }
                 }
-                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: currentTheme.border }
+                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: m3.outlineVariant }
             }
 
             // Acciones rápidas de archivo (.canvas / .ora / PNG)
             RowLayout {
                 Layout.fillWidth: true
-                Layout.margins: 10
-                Layout.bottomMargin: 6
+                Layout.margins: 12
+                Layout.bottomMargin: 8
                 spacing: 6
-                Button {
-                    Layout.fillWidth: true; implicitHeight: root.uiBtnSmH; text: "Abrir"
+                M3Button {
+                    Layout.fillWidth: true
+                    text: "Abrir"
+                    variant: "tonal"
                     onClicked: canvas.openAnyFileWithDialog()
-                    background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                    contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
-                Button {
-                    Layout.fillWidth: true; implicitHeight: root.uiBtnSmH; text: canvas.hasUnsavedChanges ? "Guardar*" : "Guardar"
+                M3Button {
+                    Layout.fillWidth: true
+                    text: canvas.hasUnsavedChanges ? "Guardar*" : "Guardar"
+                    variant: canvas.hasUnsavedChanges ? "filled" : "tonal"
                     onClicked: {
                         if (canvas.currentFilePath.length > 0) canvas.saveDocument()
                         else canvas.saveDocumentAsWithDialog()
                     }
-                    background: Rectangle { color: canvas.hasUnsavedChanges ? currentTheme.accent : currentTheme.cardBg; radius: 6; border.color: canvas.hasUnsavedChanges ? currentTheme.accent : currentTheme.border }
-                    contentItem: Text { text: parent.text; color: canvas.hasUnsavedChanges ? "#FFFFFF" : currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: canvas.hasUnsavedChanges; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
-                Button {
-                    Layout.fillWidth: true; implicitHeight: root.uiBtnSmH; text: "Exportar"
+                M3Button {
+                    Layout.fillWidth: true
+                    text: "Exportar"
+                    variant: "tonal"
                     onClicked: canvas.exportArtworkWithDialog()
-                    background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                    contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
 
-            // Buscador + Nuevo proyecto
+            // Buscador + Nuevo proyecto (FAB compacto M3)
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 10
-                Layout.rightMargin: 10
-                Layout.bottomMargin: 8
-                spacing: 6
-                TextField {
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 10
+                spacing: 8
+                M3TextField {
                     Layout.fillWidth: true
-                    implicitHeight: root.uiBtnH
                     placeholderText: "Filtrar proyectos..."
-                    placeholderTextColor: currentTheme.textSecondary
-                    color: currentTheme.textPrimary
-                    font.pixelSize: root.uiFontSm
                     text: canvas.vaultSearchQuery
                     onTextChanged: canvas.setVaultSearchQuery(text)
-                    background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
                 }
-                Button {
+                M3Button {
                     text: "+"
-                    implicitWidth: root.uiBtnH; implicitHeight: root.uiBtnH
+                    variant: "filled"
+                    radiusPx: 12
+                    fontSizePx: 18
+                    implicitWidth: root.uiBtnH
+                    implicitHeight: root.uiBtnH
                     onClicked: newDocPopup.open()
-                    background: Rectangle { color: currentTheme.accent; radius: 6 }
-                    contentItem: Text { text: parent.text; color: "#FFFFFF"; font.pixelSize: 18; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
 
@@ -380,63 +555,63 @@ ApplicationWindow {
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.leftMargin: 10
-                Layout.rightMargin: 10
-                Layout.bottomMargin: 10
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 12
                 clip: true
 
                 Column {
-                    width: projCol.width - 24
-                    spacing: 12
+                    width: projCol.width - 28
+                    spacing: 14
 
-                    // Tarjetas fijadas
+                    // Tarjetas fijadas (M3 Filled Tonal Cards)
                     Column {
                         width: parent.width
-                        spacing: 6
+                        spacing: 8
                         visible: {
                             var list = canvas.vaultFilesModel
                             for (var i = 0; i < list.length; i++) if (list[i].pinned) return true
                             return false
                         }
 
-                        Text { text: "Fijados al principio"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; font.bold: true }
+                        Text { text: "Fijados al principio"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs; font.weight: Font.Medium }
 
                         GridLayout {
                             width: parent.width
                             columns: 2
-                            rowSpacing: 6
-                            columnSpacing: 6
+                            rowSpacing: 8
+                            columnSpacing: 8
                             Repeater {
                                 model: canvas.vaultFilesModel
                                 delegate: Rectangle {
                                     visible: modelData.pinned
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: visible ? 58 : 0
-                                    radius: 7
-                                    color: modelData.active ? currentTheme.accentSoft : currentTheme.cardBg
-                                    border.color: modelData.active ? currentTheme.accent : (modelData.isSplit ? "#0284C7" : currentTheme.border)
-                                    border.width: 1
+                                    Layout.preferredHeight: visible ? 62 : 0
+                                    radius: 12
+                                    color: modelData.active ? m3.secondaryContainer : m3.surfaceContainer
+                                    border.color: modelData.active ? m3.primary : (modelData.isSplit ? m3.primary : m3.outlineVariant)
+                                    border.width: modelData.active ? 1.5 : 1
 
                                     ColumnLayout {
                                         anchors.fill: parent
-                                        anchors.margins: 7
+                                        anchors.margins: 9
                                         spacing: 3
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Text {
                                                 text: modelData.name
-                                                color: currentTheme.textPrimary
+                                                color: modelData.active ? m3.onSecondaryContainer : m3.onSurface
                                                 font.pixelSize: root.uiFontSm
-                                                font.bold: Boolean(modelData.active)
+                                                font.weight: modelData.active ? Font.DemiBold : Font.Medium
                                                 elide: Text.ElideRight
                                                 Layout.fillWidth: true
                                             }
                                             Text {
                                                 text: "✕"
-                                                color: currentTheme.textSecondary
+                                                color: m3.onSurfaceVariant
                                                 font.pixelSize: root.uiFontXs
                                                 MouseArea {
-                                                    anchors.fill: parent; anchors.margins: -4
+                                                    anchors.fill: parent; anchors.margins: -5
                                                     onClicked: canvas.toggleProjectPinned(modelData.path)
                                                 }
                                             }
@@ -445,17 +620,17 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             Text {
                                                 text: modelData.category
-                                                color: currentTheme.textSecondary
+                                                color: m3.onSurfaceVariant
                                                 font.pixelSize: root.uiFontXs
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
                                             }
                                             Text {
                                                 text: "⧉"
-                                                color: modelData.isSplit ? "#38BDF8" : currentTheme.textSecondary
+                                                color: modelData.isSplit ? m3.primary : m3.onSurfaceVariant
                                                 font.pixelSize: root.uiFontSm
                                                 MouseArea {
-                                                    anchors.fill: parent; anchors.margins: -4
+                                                    anchors.fill: parent; anchors.margins: -5
                                                     onClicked: canvas.openSplitVaultFile(modelData.path)
                                                 }
                                             }
@@ -473,10 +648,10 @@ ApplicationWindow {
                             }
                         }
 
-                        Rectangle { width: parent.width; height: 1; color: currentTheme.border }
+                        Rectangle { width: parent.width; height: 1; color: m3.outlineVariant }
                     }
 
-                    // Categorías virtuales
+                    // Categorías virtuales (M3 Navigation Drawer Items)
                     Repeater {
                         model: ["Personajes", "Estudios", "Pruebas"]
                         delegate: Column {
@@ -492,56 +667,56 @@ ApplicationWindow {
                                 return false
                             }
 
-                            Text { text: catSection.catName; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; font.bold: true }
+                            Text { text: catSection.catName; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs; font.weight: Font.Medium }
 
                             Repeater {
                                 model: canvas.vaultFilesModel
                                 delegate: Rectangle {
                                     visible: modelData.category === catSection.catName
                                     width: catSection.width
-                                    height: visible ? 48 : 0
-                                    radius: 7
-                                    color: modelData.active ? currentTheme.accentSoft : currentTheme.cardBg
-                                    border.color: modelData.active ? currentTheme.accent : (modelData.isSplit ? "#0284C7" : "transparent")
+                                    height: visible ? 52 : 0
+                                    radius: 14
+                                    color: modelData.active ? m3.secondaryContainer : m3.surfaceContainer
+                                    border.color: modelData.active ? m3.primary : (modelData.isSplit ? m3.primary : "transparent")
                                     border.width: 1
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 8
-                                        spacing: 6
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 10
+                                        spacing: 8
                                         Column {
                                             Layout.fillWidth: true
                                             spacing: 2
                                             Text {
                                                 width: parent.width
                                                 text: modelData.name
-                                                color: currentTheme.textPrimary
+                                                color: modelData.active ? m3.onSecondaryContainer : m3.onSurface
                                                 font.pixelSize: root.uiFontSm
-                                                font.bold: Boolean(modelData.active)
+                                                font.weight: modelData.active ? Font.DemiBold : Font.Medium
                                                 elide: Text.ElideRight
                                             }
                                             Text {
                                                 width: parent.width
                                                 text: modelData.active ? "Vista 1" : (modelData.isSplit ? "Vista 2" : (modelData.modified + " · " + modelData.sizeKB + " KB"))
-                                                color: modelData.active ? currentTheme.textPrimary : (modelData.isSplit ? "#38BDF8" : currentTheme.textSecondary)
+                                                color: modelData.active ? m3.primary : (modelData.isSplit ? m3.primary : m3.onSurfaceVariant)
                                                 font.pixelSize: root.uiFontXs
                                                 elide: Text.ElideRight
                                             }
                                         }
                                         Text {
                                             text: "↑"
-                                            color: currentTheme.textSecondary
+                                            color: m3.onSurfaceVariant
                                             font.pixelSize: root.uiFontSm
                                             MouseArea {
-                                                anchors.fill: parent; anchors.margins: -4
+                                                anchors.fill: parent; anchors.margins: -5
                                                 onClicked: canvas.moveProjectVirtualOrder(modelData.path, -1)
                                             }
                                         }
                                         Rectangle {
-                                            width: 22; height: 22; radius: 4
-                                            color: currentTheme.panelBg
-                                            Text { anchors.centerIn: parent; text: catSection.catName.charAt(0); color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                            width: 24; height: 24; radius: 8
+                                            color: m3.surfaceContainerHigh
+                                            Text { anchors.centerIn: parent; text: catSection.catName.charAt(0); color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                             MouseArea {
                                                 anchors.fill: parent
                                                 onClicked: canvas.cycleProjectCategory(modelData.path)
@@ -549,19 +724,19 @@ ApplicationWindow {
                                         }
                                         Text {
                                             text: modelData.pinned ? "★" : "☆"
-                                            color: modelData.pinned ? "#FBBF24" : currentTheme.textSecondary
+                                            color: modelData.pinned ? m3.primary : m3.onSurfaceVariant
                                             font.pixelSize: root.uiFontMd
                                             MouseArea {
-                                                anchors.fill: parent; anchors.margins: -4
+                                                anchors.fill: parent; anchors.margins: -5
                                                 onClicked: canvas.toggleProjectPinned(modelData.path)
                                             }
                                         }
                                         Text {
                                             text: "⧉"
-                                            color: modelData.isSplit ? "#38BDF8" : currentTheme.textSecondary
+                                            color: modelData.isSplit ? m3.primary : m3.onSurfaceVariant
                                             font.pixelSize: root.uiFontMd
                                             MouseArea {
-                                                anchors.fill: parent; anchors.margins: -4
+                                                anchors.fill: parent; anchors.margins: -5
                                                 onClicked: canvas.openSplitVaultFile(modelData.path)
                                             }
                                         }
@@ -583,7 +758,7 @@ ApplicationWindow {
                         visible: canvas.vaultFilesModel.length === 0
                         width: parent.width
                         text: "Sin archivos .canvas aquí.\nPulsa + para crear uno."
-                        color: currentTheme.textSecondary
+                        color: m3.onSurfaceVariant
                         font.pixelSize: root.uiFontSm
                         wrapMode: Text.WordWrap
                     }
@@ -593,21 +768,21 @@ ApplicationWindow {
     }
 
     // =========================================================================
-    // ESTRUCTURA PRINCIPAL ADAPTATIVA
+    // ESTRUCTURA PRINCIPAL ADAPTATIVA MATERIAL DESIGN 3
     // =========================================================================
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        // 1A. PANEL DE PROYECTOS (MODO ESCRITORIO ANCHO)
+        // 1A. DRAWER FIJO DE PROYECTOS (ESCRITORIO ANCHO)
         Rectangle {
             id: vaultExpandedPanel
             visible: !root.zenMode && !root.compactMode && root.showVaultPanel
-            Layout.preferredWidth: 274
+            Layout.preferredWidth: 282
             Layout.fillHeight: true
-            color: currentTheme.panelBg
+            color: m3.surfaceContainerLow
 
-            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border }
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant }
 
             Loader {
                 anchors.fill: parent
@@ -616,24 +791,24 @@ ApplicationWindow {
             }
         }
 
-        // 1B. BORDE COLAPSADO VERTICAL PARA PROYECTOS (ESCRITORIO)
+        // 1B. RAIL DE NAVEGACIÓN COLAPSADO PARA PROYECTOS (ESCRITORIO)
         Rectangle {
             visible: !root.zenMode && !root.compactMode && !root.showVaultPanel
-            Layout.preferredWidth: 34
+            Layout.preferredWidth: 38
             Layout.fillHeight: true
-            color: currentTheme.panelBg
-            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border }
+            color: m3.surfaceContainerLow
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant }
 
             Item {
                 anchors.centerIn: parent
                 width: 24
-                height: 140
+                height: 150
                 Text {
                     anchors.centerIn: parent
                     text: "◨  Proyectos"
-                    color: currentTheme.textSecondary
+                    color: m3.onSurfaceVariant
                     font.pixelSize: root.uiFontSm
-                    font.bold: true
+                    font.weight: Font.Medium
                     rotation: -90
                 }
             }
@@ -643,35 +818,35 @@ ApplicationWindow {
             }
         }
 
-        // 2. ZONA PRINCIPAL: CABECERA / PESTAÑAS + MÓDULOS ADAPTATIVOS
+        // 2. ZONA PRINCIPAL: BARRA DE PESTAÑAS + MÓDULOS ADAPTATIVOS
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
 
-            // BARRA SUPERIOR DE PESTAÑAS DE CAPAS + ACCIONES
+            // BARRA SUPERIOR M3 DE PESTAÑAS DE CAPAS + ACCIONES
             Rectangle {
                 id: topTabsBar
                 visible: !root.zenMode
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.compactMode ? 90 : 44
-                color: currentTheme.tabStripBg
+                Layout.preferredHeight: root.compactMode ? 96 : 48
+                color: m3.surfaceContainerLowest
                 z: 20
 
-                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: currentTheme.border; z: 0 }
+                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: m3.outlineVariant; z: 0 }
 
                 GridLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
-                    anchors.topMargin: 4
+                    anchors.topMargin: 6
                     anchors.bottomMargin: 0
                     columns: root.compactMode ? 1 : 2
                     rowSpacing: 4
-                    columnSpacing: 8
+                    columnSpacing: 10
                     z: 2
 
-                    // TIRA DE PESTAÑAS DE CAPAS / HOJAS (fila inferior en compacto, izquierda en escritorio)
+                    // TIRA DE PESTAÑAS DE CAPAS / HOJAS (M3 Primary Tabs adaptadas a hojas)
                     RowLayout {
                         Layout.row: root.compactMode ? 1 : 0
                         Layout.column: 0
@@ -683,15 +858,15 @@ ApplicationWindow {
                             visible: canvas.activeGroupId !== 0
                             spacing: 6
                             Layout.alignment: Qt.AlignVCenter
-                            Button {
+                            M3Button {
                                 text: "Hojas"
+                                variant: "text"
                                 implicitHeight: root.uiBtnSmH
+                                customTextColor: m3.primary
                                 onClicked: canvas.exitGroupView()
-                                background: Rectangle { color: "transparent" }
-                                contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontSm; font.underline: true; verticalAlignment: Text.AlignVCenter }
                             }
-                            Text { text: "›"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontSm; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: canvas.activeGroupName; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: "›"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontSm; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: canvas.activeGroupName; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                         }
 
                         Flickable {
@@ -705,25 +880,40 @@ ApplicationWindow {
                             Row {
                                 id: layerTabsRow
                                 height: parent.height
-                                spacing: 0
+                                spacing: 2
 
                                 Repeater {
                                     model: canvas.topLayerTabsModel
                                     delegate: Item {
                                         id: layerTabRoot
-                                        width: Math.max(92, tabInnerRow.implicitWidth + 28)
+                                        width: Math.max(98, tabInnerRow.implicitWidth + 30)
                                         height: layerTabsRow.height
                                         property bool editingName: false
                                         readonly property bool isAct: Boolean(modelData.active)
 
                                         Rectangle {
                                             anchors.fill: parent
-                                            radius: layerTabRoot.isAct ? 7 : 0
-                                            color: layerTabRoot.isAct ? currentTheme.canvasBg : "transparent"
-                                            border.color: layerTabRoot.isAct ? currentTheme.border : "transparent"
+                                            topLeftRadius: 10
+                                            topRightRadius: 10
+                                            color: layerTabRoot.isAct ? m3.surfaceDim : (tabHoverMa.containsMouse ? m3.surfaceContainerLow : "transparent")
+                                            border.color: layerTabRoot.isAct ? m3.outlineVariant : "transparent"
                                             border.width: layerTabRoot.isAct ? 1 : 0
                                         }
 
+                                        // Indicador M3 superior en pestaña activa
+                                        Rectangle {
+                                            visible: layerTabRoot.isAct
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            height: 3
+                                            radius: 2
+                                            color: m3.primary
+                                        }
+
+                                        // Fusión inferior con el espacio del lienzo
                                         Rectangle {
                                             visible: layerTabRoot.isAct
                                             anchors.left: parent.left
@@ -733,16 +923,7 @@ ApplicationWindow {
                                             anchors.rightMargin: 1
                                             anchors.bottomMargin: -1
                                             height: 6
-                                            color: currentTheme.canvasBg
-                                        }
-
-                                        Rectangle {
-                                            visible: !layerTabRoot.isAct
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 1
-                                            height: 18
-                                            color: currentTheme.border
+                                            color: m3.surfaceDim
                                         }
 
                                         Row {
@@ -763,23 +944,20 @@ ApplicationWindow {
                                             Text {
                                                 visible: !layerTabRoot.editingName
                                                 text: (modelData.clipping ? "↳ " : "") + (modelData.isGroup ? "📁 " : "") + modelData.name + (modelData.locked ? " 🔒" : "")
-                                                color: layerTabRoot.isAct ? currentTheme.textPrimary : currentTheme.textSecondary
+                                                color: layerTabRoot.isAct ? m3.onSurface : m3.onSurfaceVariant
                                                 font.pixelSize: root.uiFontSm
-                                                font.bold: layerTabRoot.isAct
+                                                font.weight: layerTabRoot.isAct ? Font.DemiBold : Font.Medium
                                                 maximumLineCount: 1
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
 
-                                            TextField {
+                                            M3TextField {
                                                 id: inlineTabRename
                                                 visible: layerTabRoot.editingName
                                                 text: modelData.name
-                                                implicitWidth: 108
-                                                implicitHeight: 26
-                                                font.pixelSize: root.uiFontSm
-                                                padding: 3
-                                                color: currentTheme.textPrimary
-                                                background: Rectangle { color: currentTheme.panelBg; border.color: currentTheme.accent; radius: 4 }
+                                                implicitWidth: 112
+                                                implicitHeight: 28
+                                                padding: 4
                                                 onAccepted: {
                                                     canvas.renameLayer(modelData.id, text)
                                                     layerTabRoot.editingName = false
@@ -795,14 +973,15 @@ ApplicationWindow {
                                             Text {
                                                 visible: canvas.flipbookMode && !modelData.isGroup
                                                 text: modelData.holdFrames + "f"
-                                                color: currentTheme.textSecondary
+                                                color: m3.primary
                                                 font.pixelSize: root.uiFontXs
+                                                font.weight: Font.DemiBold
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
 
                                             Text {
                                                 text: modelData.visible ? "●" : "○"
-                                                color: modelData.visible ? "#34D399" : currentTheme.textSecondary
+                                                color: modelData.visible ? m3.primary : m3.onSurfaceVariant
                                                 font.pixelSize: root.uiFontSm
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 MouseArea {
@@ -814,14 +993,16 @@ ApplicationWindow {
                                             Text {
                                                 visible: layerTabRoot.isAct && !modelData.isGroup
                                                 text: "▾"
-                                                color: currentTheme.textSecondary
+                                                color: m3.onSurfaceVariant
                                                 font.pixelSize: root.uiFontSm
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
                                         }
 
                                         MouseArea {
+                                            id: tabHoverMa
                                             anchors.fill: parent; z: -1
+                                            hoverEnabled: true
                                             onClicked: {
                                                 if (modelData.isGroup) {
                                                     canvas.enterGroupOrSelectLayer(modelData.id)
@@ -850,13 +1031,18 @@ ApplicationWindow {
 
                                 // Botón + pegado a la última pestaña
                                 Item {
-                                    width: 38; height: layerTabsRow.height
+                                    width: 40; height: layerTabsRow.height
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 28; height: 28; radius: 14
+                                        color: addSheetMa.containsMouse ? m3.surfaceContainerHigh : "transparent"
+                                    }
                                     Text {
                                         anchors.centerIn: parent
                                         text: "+"
-                                        color: addSheetMa.containsMouse ? currentTheme.textPrimary : currentTheme.textSecondary
+                                        color: addSheetMa.containsMouse ? m3.onSurface : m3.onSurfaceVariant
                                         font.pixelSize: 18
-                                        font.bold: true
+                                        font.weight: Font.Medium
                                     }
                                     MouseArea {
                                         id: addSheetMa
@@ -869,13 +1055,13 @@ ApplicationWindow {
                         }
                     }
 
-                    // BARRA DE HERRAMIENTAS SUPERIOR (desplazable si la pantalla es muy estrecha)
+                    // BARRA DE ACCIONES M3
                     Flickable {
                         Layout.row: 0
                         Layout.column: root.compactMode ? 0 : 1
                         Layout.fillWidth: root.compactMode
-                        Layout.preferredWidth: root.compactMode ? -1 : Math.min(topActionsRow.implicitWidth, root.width * 0.52)
-                        Layout.preferredHeight: root.compactMode ? 40 : 34
+                        Layout.preferredWidth: root.compactMode ? -1 : Math.min(topActionsRow.implicitWidth, root.width * 0.54)
+                        Layout.preferredHeight: root.compactMode ? 42 : 36
                         Layout.alignment: Qt.AlignVCenter
                         contentWidth: topActionsRow.implicitWidth
                         contentHeight: height
@@ -887,140 +1073,107 @@ ApplicationWindow {
                             height: parent.height
                             spacing: 6
 
-                            Button {
+                            M3Button {
                                 visible: root.compactMode
                                 text: "Proyectos"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                active: root.showVaultPanel
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: root.showVaultPanel = !root.showVaultPanel
-                                background: Rectangle { color: root.showVaultPanel ? currentTheme.accentSoft : currentTheme.cardBg; radius: 6; border.color: root.showVaultPanel ? currentTheme.accent : currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 visible: root.compactMode
                                 text: root.showToolsDock ? "Estudio ▾" : "Estudio ▸"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                active: root.showToolsDock
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: root.showToolsDock = !root.showToolsDock
-                                background: Rectangle { color: root.showToolsDock ? currentTheme.accentSoft : currentTheme.cardBg; radius: 6; border.color: root.showToolsDock ? currentTheme.accent : currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 text: "↶"; enabled: canvas.canUndo
                                 implicitWidth: root.uiBtnSmH; implicitHeight: root.uiBtnSmH
+                                fontSizePx: root.uiFontMd
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.undo()
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border; opacity: parent.enabled ? 1 : 0.4 }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontMd; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
-                            Button {
+                            M3Button {
                                 text: "↷"; enabled: canvas.canRedo
                                 implicitWidth: root.uiBtnSmH; implicitHeight: root.uiBtnSmH
+                                fontSizePx: root.uiFontMd
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.redo()
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border; opacity: parent.enabled ? 1 : 0.4 }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontMd; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 text: canvas.flipbookMode ? "Flipbook: ON" : "Flipbook"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                active: canvas.flipbookMode
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.toggleFlipbookMode()
-                                background: Rectangle { color: canvas.flipbookMode ? currentTheme.accentSoft : currentTheme.cardBg; radius: 6; border.color: canvas.flipbookMode ? currentTheme.accent : currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 visible: canvas.flipbookMode
                                 text: canvas.flipbookPlaying ? "Pausa" : "Play"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                variant: "filled"
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.toggleFlipbookPlay()
-                                background: Rectangle { color: currentTheme.accent; radius: 6 }
-                                contentItem: Text { text: parent.text; color: "#FFFFFF"; font.pixelSize: root.uiFontXs; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
-                            Button {
+                            M3Button {
                                 visible: canvas.flipbookMode
                                 text: "Cebolla"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                active: canvas.onionSkin
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.toggleOnionSkin()
-                                background: Rectangle { color: canvas.onionSkin ? currentTheme.accentSoft : currentTheme.cardBg; radius: 6; border.color: canvas.onionSkin ? currentTheme.accent : currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
-                            Button {
+                            M3Button {
                                 visible: canvas.flipbookMode
                                 text: canvas.flipbookFps + " fps"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.cycleFlipbookFps()
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 text: "Árbol"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                active: root.showLayerTreeDrawer
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: root.showLayerTreeDrawer = !root.showLayerTreeDrawer
-                                background: Rectangle { color: root.showLayerTreeDrawer ? currentTheme.accentSoft : currentTheme.cardBg; radius: 6; border.color: root.showLayerTreeDrawer ? currentTheme.accent : currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 text: "⧉"
+                                active: canvas.isSplitOpen
                                 implicitWidth: root.uiBtnSmH; implicitHeight: root.uiBtnSmH
+                                fontSizePx: root.uiFontMd
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: canvas.toggleSplitDuplicate()
-                                background: Rectangle { color: canvas.isSplitOpen ? currentTheme.accentSoft : currentTheme.cardBg; radius: 6; border.color: canvas.isSplitOpen ? currentTheme.accent : currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontMd; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
-                                text: currentTheme.name
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                            M3Button {
+                                text: m3.name
+                                variant: "outlined"
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: root.themeIndex = (root.themeIndex + 1) % root.themes.length
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 text: "Zen"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                variant: "outlined"
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: root.zenMode = true
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
-                            Button {
+                            M3Button {
                                 text: root.compactMode ? "Buscar" : "Ctrl+K"
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                variant: "filled"
                                 anchors.verticalCenter: parent.verticalCenter
                                 onClicked: root.openCommandPalette()
-                                background: Rectangle { color: currentTheme.accent; radius: 6 }
-                                contentItem: Text { text: parent.text; color: "#FFFFFF"; font.pixelSize: root.uiFontXs; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
                         }
                     }
                 }
             }
 
-            // ÁREA ADAPTATIVA DE TRABAJO: HORIZONTAL (ESCRITORIO) O VERTICAL (PANTALLA ESTRECHA/TÁCTIL)
+            // ÁREA ADAPTATIVA DE TRABAJO: HORIZONTAL (ESCRITORIO) O VERTICAL (PANTALLA ESTRECHA)
             GridLayout {
                 id: workspaceGrid
                 Layout.fillWidth: true
@@ -1039,49 +1192,49 @@ ApplicationWindow {
                     Layout.column: 0
                     Layout.fillWidth: root.compactMode
                     Layout.fillHeight: !root.compactMode
-                    Layout.preferredWidth: root.compactMode ? -1 : (root.showToolsDock ? 298 : 34)
-                    Layout.preferredHeight: root.compactMode ? (root.showToolsDock ? Math.min(356, Math.round(root.height * 0.39)) : 40) : -1
+                    Layout.preferredWidth: root.compactMode ? -1 : (root.showToolsDock ? 306 : 38)
+                    Layout.preferredHeight: root.compactMode ? (root.showToolsDock ? Math.min(368, Math.round(root.height * 0.40)) : 44) : -1
 
-                    // ESTUDIO EXPANDIDO
+                    // ESTUDIO EXPANDIDO (M3 Navigation/Side Sheet)
                     Rectangle {
                         id: artistDockExpanded
                         anchors.fill: parent
                         visible: root.showToolsDock
-                        color: currentTheme.panelBg
+                        color: m3.surfaceContainerLow
 
                         Rectangle {
                             visible: !root.compactMode
-                            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border
+                            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant
                         }
                         Rectangle {
                             visible: root.compactMode
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: currentTheme.border
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: m3.outlineVariant
                         }
 
                         ColumnLayout {
                             anchors.fill: parent
                             spacing: 0
 
-                            // Cabecera del Estudio (+ pestañas de módulo en modo vertical)
+                            // Cabecera del Estudio (+ segmented tabs M3 en modo vertical)
                             Item {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: root.compactMode ? 44 : 38
+                                Layout.preferredHeight: root.compactMode ? 50 : 44
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 12
+                                    anchors.leftMargin: 14
                                     anchors.rightMargin: 10
                                     spacing: 8
 
                                     Text {
                                         visible: !root.compactMode
                                         text: "Estudio"
-                                        color: currentTheme.textPrimary
+                                        color: m3.onSurface
                                         font.pixelSize: root.uiFontMd
-                                        font.bold: true
+                                        font.weight: Font.DemiBold
                                         Layout.fillWidth: true
                                     }
 
-                                    // Selector compacto horizontal de módulos cuando va abajo
+                                    // Segmented Button / Tabs M3 en modo vertical
                                     RowLayout {
                                         visible: root.compactMode
                                         Layout.fillWidth: true
@@ -1093,57 +1246,46 @@ ApplicationWindow {
                                                 { label: "Pincel", idx: 2 },
                                                 { label: "Papel", idx: 3 }
                                             ]
-                                            delegate: Button {
+                                            delegate: M3Button {
                                                 Layout.fillWidth: true
-                                                implicitHeight: 32
+                                                implicitHeight: 34
                                                 text: modelData.label
+                                                active: root.compactStudioTab === modelData.idx
+                                                radiusPx: 17
                                                 onClicked: root.compactStudioTab = modelData.idx
-                                                background: Rectangle {
-                                                    radius: 6
-                                                    color: root.compactStudioTab === modelData.idx ? currentTheme.accent : currentTheme.cardBg
-                                                    border.color: root.compactStudioTab === modelData.idx ? currentTheme.accent : currentTheme.border
-                                                }
-                                                contentItem: Text {
-                                                    text: parent.text
-                                                    color: root.compactStudioTab === modelData.idx ? "#FFFFFF" : currentTheme.textPrimary
-                                                    font.pixelSize: root.uiFontSm
-                                                    font.bold: root.compactStudioTab === modelData.idx
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    verticalAlignment: Text.AlignVCenter
-                                                }
                                             }
                                         }
                                     }
 
-                                    Button {
+                                    M3Button {
                                         text: root.compactMode ? "▾" : "◧"
-                                        implicitWidth: 30; implicitHeight: 28
+                                        variant: "text"
+                                        implicitWidth: 32; implicitHeight: 30
+                                        fontSizePx: root.uiFontMd
                                         onClicked: root.showToolsDock = false
-                                        background: Rectangle { color: parent.hovered ? currentTheme.cardHover : "transparent"; radius: 6 }
-                                        contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontMd; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                     }
                                 }
-                                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: currentTheme.border }
+                                Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: m3.outlineVariant }
                             }
 
                             ScrollView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                Layout.margins: 10
+                                Layout.margins: 12
                                 clip: true
 
                                 Column {
-                                    width: Math.max(220, artistDockExpanded.width - 24)
-                                    spacing: 10
+                                    width: Math.max(220, artistDockExpanded.width - 28)
+                                    spacing: 12
 
-                                    // 1. PINTURA Y PIGMENTO
+                                    // 1. PINTURA Y PIGMENTO (M3 Card)
                                     Rectangle {
                                         visible: !root.compactMode || root.compactStudioTab === 0
                                         width: parent.width
                                         height: sec1Col.implicitHeight
-                                        radius: 8
-                                        color: currentTheme.cardBg
-                                        border.color: currentTheme.border
+                                        radius: 14
+                                        color: m3.surfaceContainer
+                                        border.color: m3.outlineVariant
 
                                         Column {
                                             id: sec1Col
@@ -1151,18 +1293,16 @@ ApplicationWindow {
 
                                             Rectangle {
                                                 visible: !root.compactMode
-                                                width: parent.width; height: 34; radius: 8
-                                                color: currentTheme.panelBg
+                                                width: parent.width; height: 40; radius: 14
+                                                color: "transparent"
                                                 RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
-                                                    Text { text: (root.secColorOpen ? "▾ " : "▸ ") + "Pintura y Pigmento"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true; Layout.fillWidth: true }
-                                                    Button {
+                                                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10
+                                                    Text { text: (root.secColorOpen ? "▾ " : "▸ ") + "Pintura y Pigmento"; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                                                    M3Button {
                                                         text: canvas.eyedropperMode ? "Gotero: ON" : "Gotero (I)"
-                                                        implicitHeight: 26
-                                                        leftPadding: 8; rightPadding: 8
+                                                        active: canvas.eyedropperMode
+                                                        implicitHeight: 28
                                                         onClicked: canvas.setEyedropperMode(!canvas.eyedropperMode)
-                                                        background: Rectangle { color: canvas.eyedropperMode ? "#0284C7" : currentTheme.cardBg; radius: 5; border.color: currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: canvas.eyedropperMode ? "#FFFFFF" : currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
                                                 }
                                                 MouseArea { anchors.fill: parent; z: -1; onClicked: root.secColorOpen = !root.secColorOpen }
@@ -1171,16 +1311,17 @@ ApplicationWindow {
                                             Column {
                                                 visible: root.compactMode ? (root.compactStudioTab === 0) : root.secColorOpen
                                                 width: parent.width
-                                                padding: 10
-                                                spacing: 10
+                                                padding: 12
+                                                topPadding: root.compactMode ? 12 : 4
+                                                spacing: 12
 
                                                 RowLayout {
-                                                    width: parent.width - 20
+                                                    width: parent.width - 24
                                                     spacing: 12
 
                                                     // Anillo HSV + Cuadro SV
                                                     Item {
-                                                        width: 132; height: 132
+                                                        width: 130; height: 130
                                                         Layout.alignment: Qt.AlignTop
                                                         Canvas {
                                                             id: hueRingCanvas
@@ -1218,7 +1359,7 @@ ApplicationWindow {
 
                                                         Item {
                                                             anchors.centerIn: parent
-                                                            width: 72; height: 72
+                                                            width: 70; height: 70
                                                             Canvas {
                                                                 id: svCanvas
                                                                 anchors.fill: parent
@@ -1239,12 +1380,12 @@ ApplicationWindow {
                                                                 }
                                                             }
                                                             Rectangle {
-                                                                width: 10; height: 10; radius: 5
+                                                                width: 11; height: 11; radius: 6
                                                                 color: "transparent"
                                                                 border.color: root.currentVal < 0.5 ? "#FFFFFF" : "#000000"
                                                                 border.width: 2
-                                                                x: Math.max(0, Math.min(parent.width - 10, root.currentSat * parent.width - 5))
-                                                                y: Math.max(0, Math.min(parent.height - 10, (1.0 - root.currentVal) * parent.height - 5))
+                                                                x: Math.max(0, Math.min(parent.width - 11, root.currentSat * parent.width - 5))
+                                                                y: Math.max(0, Math.min(parent.height - 11, (1.0 - root.currentVal) * parent.height - 5))
                                                             }
                                                             MouseArea {
                                                                 anchors.fill: parent
@@ -1267,53 +1408,51 @@ ApplicationWindow {
                                                             Layout.fillWidth: true
                                                             spacing: 6
                                                             Rectangle {
-                                                                Layout.fillWidth: true; height: 30; radius: 6
+                                                                Layout.fillWidth: true; height: 32; radius: 10
                                                                 color: canvas.brushColor
-                                                                border.color: currentTheme.border
+                                                                border.color: m3.outlineVariant
                                                                 Text {
                                                                     anchors.centerIn: parent
                                                                     text: canvas.brushColor.toString().toUpperCase()
                                                                     color: root.currentVal < 0.55 ? "#FFFFFF" : "#111827"
-                                                                    font.pixelSize: root.uiFontXs; font.bold: true
+                                                                    font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold
                                                                 }
                                                             }
-                                                            Button {
+                                                            M3Button {
                                                                 visible: root.compactMode
                                                                 text: canvas.eyedropperMode ? "Gotero: ON" : "Gotero"
-                                                                implicitHeight: 30
-                                                                leftPadding: 10; rightPadding: 10
+                                                                active: canvas.eyedropperMode
+                                                                implicitHeight: 32
                                                                 onClicked: canvas.setEyedropperMode(!canvas.eyedropperMode)
-                                                                background: Rectangle { color: canvas.eyedropperMode ? "#0284C7" : currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                                                                contentItem: Text { text: parent.text; color: canvas.eyedropperMode ? "#FFFFFF" : currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                             }
                                                         }
                                                         RowLayout {
                                                             Layout.fillWidth: true
-                                                            Text { text: "Opacidad"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                                            Text { text: "Opacidad"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                             Item { Layout.fillWidth: true }
-                                                            Text { text: Math.round(canvas.brushOpacity * 100) + "%"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                                            Text { text: Math.round(canvas.brushOpacity * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                         }
-                                                        Slider { Layout.fillWidth: true; implicitHeight: root.uiSliderH; from: 0.05; to: 1.0; value: canvas.brushOpacity; onMoved: canvas.setBrushOpacity(value) }
+                                                        M3Slider { Layout.fillWidth: true; from: 0.05; to: 1.0; value: canvas.brushOpacity; onMoved: canvas.setBrushOpacity(value) }
                                                         RowLayout {
                                                             Layout.fillWidth: true
-                                                            Text { text: "Flujo"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                                            Text { text: "Flujo"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                             Item { Layout.fillWidth: true }
-                                                            Text { text: Math.round(canvas.brushFlow * 100) + "%"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                                            Text { text: Math.round(canvas.brushFlow * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                         }
-                                                        Slider { Layout.fillWidth: true; implicitHeight: root.uiSliderH; from: 0.05; to: 1.0; value: canvas.brushFlow; onMoved: canvas.setBrushFlow(value) }
+                                                        M3Slider { Layout.fillWidth: true; from: 0.05; to: 1.0; value: canvas.brushFlow; onMoved: canvas.setBrushFlow(value) }
                                                     }
                                                 }
 
                                                 // Historial de pigmentos usados
                                                 Flow {
-                                                    width: parent.width - 20
-                                                    spacing: 6
+                                                    width: parent.width - 24
+                                                    spacing: 7
                                                     Repeater {
                                                         model: canvas.colorHistory
                                                         delegate: Rectangle {
-                                                            width: root.compactMode ? 40 : 36; height: root.compactMode ? 24 : 20; radius: 5
+                                                            width: root.compactMode ? 42 : 36; height: root.compactMode ? 26 : 22; radius: 8
                                                             color: modelData
-                                                            border.color: (canvas.brushColor.toString().toLowerCase() === modelData.toLowerCase()) ? "#FFFFFF" : currentTheme.border
+                                                            border.color: (canvas.brushColor.toString().toLowerCase() === modelData.toLowerCase()) ? m3.primary : m3.outlineVariant
                                                             border.width: (canvas.brushColor.toString().toLowerCase() === modelData.toLowerCase()) ? 2 : 1
                                                             MouseArea { anchors.fill: parent; onClicked: canvas.setBrushColorHex(modelData) }
                                                         }
@@ -1323,14 +1462,14 @@ ApplicationWindow {
                                         }
                                     }
 
-                                    // 2. GODET DE MEZCLA REAL
+                                    // 2. GODET DE MEZCLA REAL (M3 Card)
                                     Rectangle {
                                         visible: !root.compactMode || root.compactStudioTab === 1
                                         width: parent.width
                                         height: sec2Col.implicitHeight
-                                        radius: 8
-                                        color: currentTheme.cardBg
-                                        border.color: currentTheme.border
+                                        radius: 14
+                                        color: m3.surfaceContainer
+                                        border.color: m3.outlineVariant
 
                                         Column {
                                             id: sec2Col
@@ -1338,17 +1477,17 @@ ApplicationWindow {
 
                                             Rectangle {
                                                 visible: !root.compactMode
-                                                width: parent.width; height: 34; radius: 8
-                                                color: currentTheme.panelBg
+                                                width: parent.width; height: 40; radius: 14
+                                                color: "transparent"
                                                 RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    Text { text: (root.secGodetOpen ? "▾ " : "▸ ") + "Godet de Mezcla"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true; Layout.fillWidth: true }
+                                                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                                    Text { text: (root.secGodetOpen ? "▾ " : "▸ ") + "Godet de Mezcla"; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold; Layout.fillWidth: true }
                                                     Text {
                                                         text: "Limpiar"
-                                                        color: currentTheme.textSecondary
+                                                        color: m3.primary
                                                         font.pixelSize: root.uiFontXs
-                                                        font.underline: true
-                                                        MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: mixingPad.resetPalettePool() }
+                                                        font.weight: Font.Medium
+                                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: mixingPad.resetPalettePool() }
                                                     }
                                                 }
                                                 MouseArea { anchors.fill: parent; z: -1; onClicked: root.secGodetOpen = !root.secGodetOpen }
@@ -1357,15 +1496,16 @@ ApplicationWindow {
                                             Column {
                                                 visible: root.compactMode ? (root.compactStudioTab === 1) : root.secGodetOpen
                                                 width: parent.width
-                                                padding: 10
-                                                spacing: 8
+                                                padding: 12
+                                                topPadding: root.compactMode ? 12 : 4
+                                                spacing: 10
 
                                                 Rectangle {
-                                                    width: parent.width - 20
-                                                    height: root.compactMode ? 116 : 96
-                                                    radius: 7
-                                                    color: "#2E3038"
-                                                    border.color: currentTheme.border
+                                                    width: parent.width - 24
+                                                    height: root.compactMode ? 118 : 98
+                                                    radius: 10
+                                                    color: "#2A2D36"
+                                                    border.color: m3.outlineVariant
                                                     clip: true
                                                     MixingPadItem {
                                                         id: mixingPad
@@ -1379,29 +1519,24 @@ ApplicationWindow {
                                                 }
 
                                                 RowLayout {
-                                                    width: parent.width - 20
-                                                    spacing: 6
-                                                    Button {
-                                                        Layout.fillWidth: true; implicitHeight: root.uiBtnSmH
+                                                    width: parent.width - 24
+                                                    spacing: 8
+                                                    M3Button {
+                                                        Layout.fillWidth: true
                                                         text: mixingPad.pickMode ? "Tomando..." : "Tomar mezcla"
+                                                        active: mixingPad.pickMode
                                                         onClicked: mixingPad.pickMode = !mixingPad.pickMode
-                                                        background: Rectangle { color: mixingPad.pickMode ? "#0284C7" : currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: mixingPad.pickMode ? "#FFFFFF" : currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
-                                                    Button {
-                                                        implicitHeight: root.uiBtnSmH; text: "+ Color"
-                                                        leftPadding: 12; rightPadding: 12
+                                                    M3Button {
+                                                        text: "+ Color"
+                                                        variant: "tonal"
                                                         onClicked: mixingPad.depositActiveColor()
-                                                        background: Rectangle { color: currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
-                                                    Button {
+                                                    M3Button {
                                                         visible: root.compactMode
-                                                        implicitHeight: root.uiBtnSmH; text: "Limpiar"
-                                                        leftPadding: 12; rightPadding: 12
+                                                        text: "Limpiar"
+                                                        variant: "outlined"
                                                         onClicked: mixingPad.resetPalettePool()
-                                                        background: Rectangle { color: currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
                                                 }
                                             }
@@ -1413,9 +1548,9 @@ ApplicationWindow {
                                         visible: !root.compactMode || root.compactStudioTab === 2
                                         width: parent.width
                                         height: sec3Col.implicitHeight
-                                        radius: 8
-                                        color: currentTheme.cardBg
-                                        border.color: currentTheme.border
+                                        radius: 14
+                                        color: m3.surfaceContainer
+                                        border.color: m3.outlineVariant
 
                                         Column {
                                             id: sec3Col
@@ -1423,11 +1558,11 @@ ApplicationWindow {
 
                                             Rectangle {
                                                 visible: !root.compactMode
-                                                width: parent.width; height: 34; radius: 8
-                                                color: currentTheme.panelBg
+                                                width: parent.width; height: 40; radius: 14
+                                                color: "transparent"
                                                 RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    Text { text: (root.secBrushOpen ? "▾ " : "▸ ") + "Herramienta (Pincel)"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true; Layout.fillWidth: true }
+                                                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                                    Text { text: (root.secBrushOpen ? "▾ " : "▸ ") + "Herramienta (Pincel)"; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold; Layout.fillWidth: true }
                                                 }
                                                 MouseArea { anchors.fill: parent; onClicked: root.secBrushOpen = !root.secBrushOpen }
                                             }
@@ -1435,93 +1570,78 @@ ApplicationWindow {
                                             Column {
                                                 visible: root.compactMode ? (root.compactStudioTab === 2) : root.secBrushOpen
                                                 width: parent.width
-                                                padding: 10
-                                                spacing: 8
+                                                padding: 12
+                                                topPadding: root.compactMode ? 12 : 4
+                                                spacing: 10
 
                                                 GridLayout {
-                                                    width: parent.width - 20
+                                                    width: parent.width - 24
                                                     columns: (root.compactMode && artistDockExpanded.width > 540) ? 3 : 2
-                                                    rowSpacing: 6
-                                                    columnSpacing: 6
+                                                    rowSpacing: 8
+                                                    columnSpacing: 8
                                                     Repeater {
                                                         model: canvas.presetsModel
-                                                        delegate: Button {
+                                                        delegate: M3Button {
                                                             Layout.fillWidth: true
                                                             implicitHeight: root.uiBtnH
+                                                            radiusPx: 10
                                                             text: modelData.name
+                                                            active: !canvas.eraserMode && canvas.activePresetIndex === modelData.index
+                                                            variant: active ? "filled" : "tonal"
                                                             onClicked: canvas.selectPreset(modelData.index)
-                                                            background: Rectangle {
-                                                                radius: 6
-                                                                color: (!canvas.eraserMode && canvas.activePresetIndex === modelData.index) ? currentTheme.accent : currentTheme.panelBg
-                                                                border.color: (!canvas.eraserMode && canvas.activePresetIndex === modelData.index) ? currentTheme.accent : currentTheme.border
-                                                            }
-                                                            contentItem: Text {
-                                                                text: parent.text
-                                                                color: (!canvas.eraserMode && canvas.activePresetIndex === modelData.index) ? "#FFFFFF" : currentTheme.textPrimary
-                                                                font.pixelSize: root.uiFontXs
-                                                                font.bold: (!canvas.eraserMode && canvas.activePresetIndex === modelData.index)
-                                                                elide: Text.ElideRight
-                                                                horizontalAlignment: Text.AlignHCenter
-                                                                verticalAlignment: Text.AlignVCenter
-                                                            }
                                                         }
                                                     }
                                                 }
 
                                                 RowLayout {
-                                                    width: parent.width - 20
-                                                    spacing: 6
-                                                    Button {
-                                                        Layout.fillWidth: true; implicitHeight: root.uiBtnSmH
+                                                    width: parent.width - 24
+                                                    spacing: 8
+                                                    M3Button {
+                                                        Layout.fillWidth: true
                                                         text: canvas.eraserMode ? "Borrador activo (E)" : "Borrador (E)"
+                                                        variant: canvas.eraserMode ? "danger" : "outlined"
+                                                        boldText: canvas.eraserMode
                                                         onClicked: canvas.setEraserMode(!canvas.eraserMode)
-                                                        background: Rectangle { radius: 6; color: canvas.eraserMode ? "#BE185D" : currentTheme.panelBg; border.color: canvas.eraserMode ? "#BE185D" : currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: canvas.eraserMode ? "#FFFFFF" : currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: canvas.eraserMode; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
-                                                    Button {
-                                                        implicitHeight: root.uiBtnSmH
-                                                        leftPadding: 10; rightPadding: 10
+                                                    M3Button {
                                                         text: "+ .myb / .gbr"
+                                                        variant: "tonal"
                                                         onClicked: canvas.importBrushWithDialog()
-                                                        background: Rectangle { color: currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
-                                                    Button {
-                                                        implicitHeight: root.uiBtnSmH; text: "Info"
-                                                        leftPadding: 10; rightPadding: 10
+                                                    M3Button {
+                                                        text: "Info"
+                                                        variant: "outlined"
                                                         onClicked: canvas.showActiveBrushReport()
-                                                        background: Rectangle { color: currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                                                        contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                                     }
                                                 }
 
                                                 RowLayout {
-                                                    width: parent.width - 20
-                                                    Text { text: "Tamaño"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                                    width: parent.width - 24
+                                                    Text { text: "Tamaño"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                     Item { Layout.fillWidth: true }
-                                                    Text { text: Math.round(canvas.brushSizePx) + " px"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                                    Text { text: Math.round(canvas.brushSizePx) + " px"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                 }
-                                                Slider { width: parent.width - 20; implicitHeight: root.uiSliderH; from: 1; to: 220; value: canvas.brushSizePx; onMoved: canvas.setBrushSize(value) }
+                                                M3Slider { width: parent.width - 24; from: 1; to: 220; value: canvas.brushSizePx; onMoved: canvas.setBrushSize(value) }
 
                                                 RowLayout {
-                                                    width: parent.width - 20
-                                                    Text { text: "Dureza"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                                    width: parent.width - 24
+                                                    Text { text: "Dureza"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                     Item { Layout.fillWidth: true }
-                                                    Text { text: Math.round(canvas.brushHardness * 100) + "%"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                                    Text { text: Math.round(canvas.brushHardness * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                 }
-                                                Slider { width: parent.width - 20; implicitHeight: root.uiSliderH; from: 0.02; to: 1.0; value: canvas.brushHardness; onMoved: canvas.setBrushHardness(value) }
+                                                M3Slider { width: parent.width - 24; from: 0.02; to: 1.0; value: canvas.brushHardness; onMoved: canvas.setBrushHardness(value) }
                                             }
                                         }
                                     }
 
-                                    // 4. PAPEL / SUPERFICIE FÍSICA ANCLADA
+                                    // 4. PAPEL / SUPERFICIE FÍSICA ANCLADA (M3 Card)
                                     Rectangle {
                                         visible: !root.compactMode || root.compactStudioTab === 3
                                         width: parent.width
                                         height: sec4Col.implicitHeight
-                                        radius: 8
-                                        color: currentTheme.cardBg
-                                        border.color: currentTheme.border
+                                        radius: 14
+                                        color: m3.surfaceContainer
+                                        border.color: m3.outlineVariant
 
                                         Column {
                                             id: sec4Col
@@ -1529,11 +1649,11 @@ ApplicationWindow {
 
                                             Rectangle {
                                                 visible: !root.compactMode
-                                                width: parent.width; height: 34; radius: 8
-                                                color: currentTheme.panelBg
+                                                width: parent.width; height: 40; radius: 14
+                                                color: "transparent"
                                                 RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                                                    Text { text: (root.secSurfaceOpen ? "▾ " : "▸ ") + "Papel / Superficie"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true; Layout.fillWidth: true }
+                                                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                                    Text { text: (root.secSurfaceOpen ? "▾ " : "▸ ") + "Papel / Superficie"; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold; Layout.fillWidth: true }
                                                 }
                                                 MouseArea { anchors.fill: parent; onClicked: root.secSurfaceOpen = !root.secSurfaceOpen }
                                             }
@@ -1541,14 +1661,15 @@ ApplicationWindow {
                                             Column {
                                                 visible: root.compactMode ? (root.compactStudioTab === 3) : root.secSurfaceOpen
                                                 width: parent.width
-                                                padding: 10
-                                                spacing: 8
+                                                padding: 12
+                                                topPadding: root.compactMode ? 12 : 4
+                                                spacing: 10
 
                                                 GridLayout {
-                                                    width: parent.width - 20
+                                                    width: parent.width - 24
                                                     columns: (root.compactMode && artistDockExpanded.width > 540) ? 3 : 2
-                                                    rowSpacing: 6
-                                                    columnSpacing: 6
+                                                    rowSpacing: 8
+                                                    columnSpacing: 8
                                                     Repeater {
                                                         model: [
                                                             { label: "Liso", sType: 0 },
@@ -1557,43 +1678,33 @@ ApplicationWindow {
                                                             { label: "Lienzo Lino", sType: 3 },
                                                             { label: "Carboncillo", sType: 4 }
                                                         ]
-                                                        delegate: Button {
+                                                        delegate: M3Button {
                                                             Layout.fillWidth: true
                                                             implicitHeight: root.uiBtnSmH
+                                                            radiusPx: 10
                                                             text: modelData.label
+                                                            active: canvas.paperSurfaceType === modelData.sType
+                                                            variant: active ? "filled" : "tonal"
                                                             onClicked: canvas.setPaperSurface(modelData.sType)
-                                                            background: Rectangle {
-                                                                radius: 6
-                                                                color: canvas.paperSurfaceType === modelData.sType ? currentTheme.accent : currentTheme.panelBg
-                                                                border.color: canvas.paperSurfaceType === modelData.sType ? currentTheme.accent : currentTheme.border
-                                                            }
-                                                            contentItem: Text {
-                                                                text: parent.text
-                                                                color: canvas.paperSurfaceType === modelData.sType ? "#FFFFFF" : currentTheme.textPrimary
-                                                                font.pixelSize: root.uiFontXs
-                                                                font.bold: canvas.paperSurfaceType === modelData.sType
-                                                                horizontalAlignment: Text.AlignHCenter
-                                                                verticalAlignment: Text.AlignVCenter
-                                                            }
                                                         }
                                                     }
                                                 }
 
                                                 RowLayout {
-                                                    width: parent.width - 20
-                                                    Text { text: "Escala grano"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                                    width: parent.width - 24
+                                                    Text { text: "Tamaño de grano"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                     Item { Layout.fillWidth: true }
-                                                    Text { text: canvas.paperGrainScale.toFixed(1) + "×"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                                    Text { text: canvas.paperGrainScale.toFixed(1) + "×"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                 }
-                                                Slider { width: parent.width - 20; implicitHeight: root.uiSliderH; from: 0.5; to: 3.0; stepSize: 0.1; value: canvas.paperGrainScale; onMoved: canvas.setPaperGrainScale(value) }
+                                                M3Slider { width: parent.width - 24; from: 0.5; to: 3.0; stepSize: 0.1; value: canvas.paperGrainScale; onMoved: canvas.setPaperGrainScale(value) }
 
                                                 RowLayout {
-                                                    width: parent.width - 20
-                                                    Text { text: "Relieve"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                                    width: parent.width - 24
+                                                    Text { text: "Relieve"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                     Item { Layout.fillWidth: true }
-                                                    Text { text: Math.round(canvas.paperGrainStrength * 100) + "%"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                                    Text { text: Math.round(canvas.paperGrainStrength * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                 }
-                                                Slider { width: parent.width - 20; implicitHeight: root.uiSliderH; from: 0.0; to: 1.0; value: canvas.paperGrainStrength; onMoved: canvas.setPaperGrainStrength(value) }
+                                                M3Slider { width: parent.width - 24; from: 0.0; to: 1.0; value: canvas.paperGrainStrength; onMoved: canvas.setPaperGrainStrength(value) }
                                             }
                                         }
                                     }
@@ -1602,31 +1713,31 @@ ApplicationWindow {
                         }
                     }
 
-                    // ESTUDIO COLAPSADO (RAÍL VERTICAL EN ESCRITORIO / BARRA INFERIOR EN VERTICAL)
+                    // ESTUDIO COLAPSADO (RAIL M3 EN ESCRITORIO / BARRA INFERIOR EN VERTICAL)
                     Rectangle {
                         anchors.fill: parent
                         visible: !root.showToolsDock
-                        color: currentTheme.panelBg
+                        color: m3.surfaceContainerLow
 
                         Rectangle {
                             visible: !root.compactMode
-                            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border
+                            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant
                         }
                         Rectangle {
                             visible: root.compactMode
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: currentTheme.border
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: m3.outlineVariant
                         }
 
                         Item {
                             anchors.centerIn: parent
                             width: root.compactMode ? parent.width - 24 : 24
-                            height: root.compactMode ? 28 : 165
+                            height: root.compactMode ? 30 : 170
                             Text {
                                 anchors.centerIn: parent
                                 text: root.compactMode ? "🎨  Pintura, Pincel y Superficie  ▴" : "🎨  Pintura y Pincel"
-                                color: currentTheme.textSecondary
+                                color: m3.onSurfaceVariant
                                 font.pixelSize: root.uiFontSm
-                                font.bold: true
+                                font.weight: Font.Medium
                                 rotation: root.compactMode ? 0 : -90
                             }
                         }
@@ -1673,7 +1784,7 @@ ApplicationWindow {
                                 ctx.beginPath()
                                 ctx.moveTo(s.x1, s.y1)
                                 ctx.lineTo(s.x2, s.y2)
-                                ctx.strokeStyle = s.primary ? "rgba(56, 189, 248, 0.85)" : "rgba(56, 189, 248, 0.35)"
+                                ctx.strokeStyle = s.primary ? "rgba(168, 199, 250, 0.90)" : "rgba(168, 199, 250, 0.35)"
                                 ctx.lineWidth = s.primary ? 1.8 : 1.0
                                 ctx.stroke()
                             }
@@ -1692,7 +1803,7 @@ ApplicationWindow {
 
                             ctx.beginPath()
                             ctx.arc(guides.anchorX, guides.anchorY, 6, 0, Math.PI * 2)
-                            ctx.fillStyle = "rgba(124, 58, 237, 0.85)"
+                            ctx.fillStyle = "rgba(168, 199, 250, 0.9)"
                             ctx.fill()
                             ctx.strokeStyle = "#FFFFFF"
                             ctx.lineWidth = 1.5
@@ -1700,106 +1811,103 @@ ApplicationWindow {
                         }
                     }
 
-                    // Título discreto sobre el espacio vacío arriba a la izquierda (elide automático para no competir)
+                    // Título discreto sobre el espacio vacío arriba a la izquierda
                     Column {
                         visible: !root.zenMode
                         anchors.top: parent.top
                         anchors.left: parent.left
                         anchors.right: camAndRulerBox.left
-                        anchors.topMargin: 12
-                        anchors.leftMargin: 14
+                        anchors.topMargin: 14
+                        anchors.leftMargin: 16
                         anchors.rightMargin: 12
                         spacing: 2
                         z: 5
                         Text {
                             width: parent.width
                             text: canvas.documentName + (canvas.hasUnsavedChanges ? " *" : "")
-                            color: currentTheme.textPrimary
-                            opacity: 0.78
+                            color: m3.onSurface
+                            opacity: 0.80
                             font.pixelSize: root.uiFontMd
-                            font.bold: true
+                            font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
                         Text {
                             width: parent.width
                             text: canvas.activeLayerName + (canvas.flipbookMode ? " · Flipbook" : "")
-                            color: currentTheme.textSecondary
+                            color: m3.onSurfaceVariant
                             opacity: 0.72
                             font.pixelSize: root.uiFontXs
                             elide: Text.ElideRight
                         }
                     }
 
-                    // Arriba a la derecha: Panel colapsable de Reglas + Controles de Cámara
+                    // Arriba a la derecha: Toolbar flotante M3 de Reglas y Cámara
                     Column {
                         id: camAndRulerBox
                         visible: !root.zenMode
                         anchors.top: parent.top
                         anchors.right: parent.right
-                        anchors.topMargin: 10
-                        anchors.rightMargin: 12
-                        spacing: 6
+                        anchors.topMargin: 12
+                        anchors.rightMargin: 14
+                        spacing: 8
                         z: 10
 
                         Row {
                             anchors.right: parent.right
-                            spacing: 6
+                            spacing: 8
 
-                            Button {
+                            M3Button {
                                 text: (canvas.rulerType === 0 ? "Reglas" : (canvas.rulerType === 1 ? "Lineal" : (canvas.rulerType === 2 ? "Paralelas" : (canvas.rulerType === 3 ? "Elipse" : "Simetría")))) + (root.rulerDockerOpen ? " ▾" : " ▸")
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                                active: canvas.rulerType !== 0 || root.rulerDockerOpen
+                                variant: active ? "filled" : "tonal"
+                                radiusPx: 16
                                 onClicked: root.rulerDockerOpen = !root.rulerDockerOpen
-                                background: Rectangle {
-                                    color: (canvas.rulerType !== 0 || root.rulerDockerOpen) ? currentTheme.accentSoft : currentTheme.panelBg
-                                    border.color: (canvas.rulerType !== 0 || root.rulerDockerOpen) ? currentTheme.accent : currentTheme.border
-                                    radius: 6
-                                }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
 
                             Rectangle {
                                 height: root.uiBtnSmH
-                                width: camStripRow.implicitWidth + 16
-                                radius: 6
-                                color: currentTheme.panelBg
-                                border.color: currentTheme.border
+                                width: camStripRow.implicitWidth + 20
+                                radius: root.uiBtnSmH / 2
+                                color: m3.surfaceContainerHigh
+                                border.color: m3.outlineVariant
 
                                 Row {
                                     id: camStripRow
                                     anchors.centerIn: parent
-                                    spacing: root.compactMode ? 9 : 8
+                                    spacing: root.compactMode ? 10 : 9
 
                                     Text {
                                         text: canvas.panMode ? "Mano:ON" : "Mano"
-                                        color: canvas.panMode ? "#38BDF8" : currentTheme.textSecondary
+                                        color: canvas.panMode ? m3.primary : m3.onSurfaceVariant
                                         font.pixelSize: root.uiFontXs
+                                        font.weight: canvas.panMode ? Font.DemiBold : Font.Medium
                                         anchors.verticalCenter: parent.verticalCenter
-                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvas.setPanMode(!canvas.panMode) }
+                                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.setPanMode(!canvas.panMode) }
                                     }
                                     Text {
                                         text: "⇄"
-                                        color: canvas.mirrorView ? currentTheme.accent : currentTheme.textPrimary
+                                        color: canvas.mirrorView ? m3.primary : m3.onSurface
                                         font.pixelSize: root.uiFontMd
                                         anchors.verticalCenter: parent.verticalCenter
-                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvas.setMirrorView(!canvas.mirrorView) }
+                                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.setMirrorView(!canvas.mirrorView) }
                                     }
                                     Text {
                                         text: "−"
-                                        color: currentTheme.textSecondary
+                                        color: m3.onSurfaceVariant
                                         font.pixelSize: root.uiFontLg
                                         anchors.verticalCenter: parent.verticalCenter
                                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.setZoom(canvas.zoom * 0.85) }
                                     }
                                     Text {
                                         text: Math.round(canvas.zoom * 100) + "%"
-                                        color: currentTheme.textPrimary
+                                        color: m3.onSurface
                                         font.pixelSize: root.uiFontXs
+                                        font.weight: Font.Medium
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                     Text {
                                         text: "+"
-                                        color: currentTheme.textSecondary
+                                        color: m3.onSurfaceVariant
                                         font.pixelSize: root.uiFontLg
                                         anchors.verticalCenter: parent.verticalCenter
                                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.setZoom(canvas.zoom * 1.18) }
@@ -1807,62 +1915,63 @@ ApplicationWindow {
                                     Text {
                                         visible: !root.compactMode
                                         text: "↺"
-                                        color: currentTheme.textSecondary
+                                        color: m3.onSurfaceVariant
                                         font.pixelSize: root.uiFontMd
                                         anchors.verticalCenter: parent.verticalCenter
-                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvas.rotationDeg = canvas.rotationDeg - 15 }
+                                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.rotationDeg = canvas.rotationDeg - 15 }
                                     }
                                     Text {
                                         visible: !root.compactMode
                                         text: "↻"
-                                        color: currentTheme.textSecondary
+                                        color: m3.onSurfaceVariant
                                         font.pixelSize: root.uiFontMd
                                         anchors.verticalCenter: parent.verticalCenter
-                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvas.rotationDeg = canvas.rotationDeg + 15 }
+                                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.rotationDeg = canvas.rotationDeg + 15 }
                                     }
                                     Text {
                                         text: "Centrar"
-                                        color: currentTheme.textSecondary
+                                        color: m3.primary
                                         font.pixelSize: root.uiFontXs
+                                        font.weight: Font.Medium
                                         anchors.verticalCenter: parent.verticalCenter
-                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvas.resetCamera() }
+                                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.resetCamera() }
                                     }
                                 }
                             }
                         }
 
-                        // Cuerpo desplegable flotante del panel colapsable de Reglas
+                        // Tarjeta M3 desplegable de Reglas
                         Rectangle {
                             visible: root.rulerDockerOpen
                             anchors.right: parent.right
-                            width: Math.min(264, root.width - 24)
-                            height: rulerDockerCol.implicitHeight + 20
-                            radius: 8
-                            color: currentTheme.panelBg
-                            border.color: currentTheme.border
+                            width: Math.min(276, root.width - 24)
+                            height: rulerDockerCol.implicitHeight + 24
+                            radius: 16
+                            color: m3.surfaceContainerHigh
+                            border.color: m3.outlineVariant
 
                             Column {
                                 id: rulerDockerCol
                                 anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 9
+                                anchors.margins: 12
+                                spacing: 10
 
                                 RowLayout {
                                     width: parent.width
-                                    Text { text: "Reglas y Geometría"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true; Layout.fillWidth: true }
+                                    Text { text: "Reglas y Geometría"; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold; Layout.fillWidth: true }
                                     Text {
                                         text: "✕"
-                                        color: currentTheme.textSecondary
+                                        color: m3.onSurfaceVariant
                                         font.pixelSize: root.uiFontMd
-                                        MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: root.rulerDockerOpen = false }
+                                        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: root.rulerDockerOpen = false }
                                     }
                                 }
 
                                 GridLayout {
                                     width: parent.width
                                     columns: 2
-                                    rowSpacing: 6
-                                    columnSpacing: 6
+                                    rowSpacing: 8
+                                    columnSpacing: 8
                                     Repeater {
                                         model: [
                                             { label: "Sin regla", rType: 0 },
@@ -1871,23 +1980,13 @@ ApplicationWindow {
                                             { label: "Elipse", rType: 3 },
                                             { label: "Simetría", rType: 4 }
                                         ]
-                                        delegate: Button {
+                                        delegate: M3Button {
                                             Layout.fillWidth: true
-                                            implicitHeight: root.uiBtnSmH
+                                            radiusPx: 10
                                             text: modelData.label
+                                            active: canvas.rulerType === modelData.rType
+                                            variant: active ? "filled" : "tonal"
                                             onClicked: canvas.setRulerType(modelData.rType)
-                                            background: Rectangle {
-                                                radius: 6
-                                                color: canvas.rulerType === modelData.rType ? currentTheme.accent : currentTheme.cardBg
-                                                border.color: canvas.rulerType === modelData.rType ? currentTheme.accent : currentTheme.border
-                                            }
-                                            contentItem: Text {
-                                                text: parent.text
-                                                color: canvas.rulerType === modelData.rType ? "#FFFFFF" : currentTheme.textPrimary
-                                                font.pixelSize: root.uiFontXs
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
-                                            }
                                         }
                                     }
                                 }
@@ -1895,56 +1994,53 @@ ApplicationWindow {
                                 Column {
                                     visible: canvas.rulerType !== 0
                                     width: parent.width
-                                    spacing: 6
+                                    spacing: 8
 
                                     RowLayout {
                                         width: parent.width
-                                        Text { text: "Ángulo"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                                        Text { text: "Ángulo"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                         Item { Layout.fillWidth: true }
-                                        Text { text: Math.round(canvas.rulerAngleDeg) + "°"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                                        Text { text: Math.round(canvas.rulerAngleDeg) + "°"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                     }
-                                    Slider { width: parent.width; implicitHeight: root.uiSliderH; from: -180; to: 180; stepSize: 5; value: canvas.rulerAngleDeg; onMoved: canvas.setRulerAngleDeg(value) }
+                                    M3Slider { width: parent.width; from: -180; to: 180; stepSize: 5; value: canvas.rulerAngleDeg; onMoved: canvas.setRulerAngleDeg(value) }
 
                                     RowLayout {
                                         visible: canvas.rulerType === 4
                                         width: parent.width
-                                        Text { text: "Ejes simetría"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; Layout.fillWidth: true }
-                                        Button { text: "−"; implicitWidth: 28; implicitHeight: 26; onClicked: canvas.setRulerSymmetryAxes(canvas.rulerSymmetryAxes - 1) }
-                                        Text { text: canvas.rulerSymmetryAxes; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; font.bold: true }
-                                        Button { text: "+"; implicitWidth: 28; implicitHeight: 26; onClicked: canvas.setRulerSymmetryAxes(canvas.rulerSymmetryAxes + 1) }
+                                        Text { text: "Ejes simetría"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs; Layout.fillWidth: true }
+                                        M3Button { text: "−"; implicitWidth: 30; implicitHeight: 28; onClicked: canvas.setRulerSymmetryAxes(canvas.rulerSymmetryAxes - 1) }
+                                        Text { text: canvas.rulerSymmetryAxes; color: m3.onSurface; font.pixelSize: root.uiFontSm; font.weight: Font.DemiBold }
+                                        M3Button { text: "+"; implicitWidth: 30; implicitHeight: 28; onClicked: canvas.setRulerSymmetryAxes(canvas.rulerSymmetryAxes + 1) }
                                     }
 
-                                    Button {
-                                        width: parent.width; implicitHeight: root.uiBtnSmH
+                                    M3Button {
+                                        width: parent.width
                                         text: "Centrar ancla aquí"
+                                        variant: "outlined"
                                         onClicked: canvas.centerRulerInView()
-                                        background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                        contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Botón flotante mínimo en Modo Concentración (Zen Tab)
-                    Button {
+                    // Botón flotante M3 en Modo Concentración (Zen Tab)
+                    M3Button {
                         visible: root.zenMode
                         anchors.top: parent.top
                         anchors.right: parent.right
-                        anchors.margins: 12
+                        anchors.margins: 14
                         z: 20
-                        implicitHeight: root.uiBtnSmH
-                        leftPadding: 12; rightPadding: 12
                         text: "Salir Zen (Tab)"
-                        opacity: 0.85
+                        variant: "tonal"
+                        radiusPx: 16
+                        opacity: 0.90
                         onClicked: root.zenMode = false
-                        background: Rectangle { color: currentTheme.panelBg; radius: 6; border.color: currentTheme.border }
-                        contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     }
                 }
 
                 // -------------------------------------------------------------
-                // VISTA DIVIDIDA / DUPLICADA (VERTICAL EN MÓVIL, LATERAL EN ESCRITORIO)
+                // VISTA DIVIDIDA / DUPLICADA
                 // -------------------------------------------------------------
                 Item {
                     id: splitViewportContainer
@@ -1957,8 +2053,8 @@ ApplicationWindow {
                     Layout.preferredHeight: root.compactMode ? Math.round(root.height * 0.25) : -1
                     clip: true
 
-                    Rectangle { visible: !root.compactMode; anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border; z: 5 }
-                    Rectangle { visible: root.compactMode; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: currentTheme.border; z: 5 }
+                    Rectangle { visible: !root.compactMode; anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant; z: 5 }
+                    Rectangle { visible: root.compactMode; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: m3.outlineVariant; z: 5 }
 
                     CanvasViewportItem {
                         id: canvasSplit
@@ -1969,55 +2065,55 @@ ApplicationWindow {
                         anchors.top: parent.top
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.margins: 10
-                        height: 34
-                        radius: 7
-                        color: currentTheme.panelBg
-                        border.color: currentTheme.border
+                        anchors.margins: 12
+                        height: 36
+                        radius: 18
+                        color: m3.surfaceContainerHigh
+                        border.color: m3.outlineVariant
                         z: 10
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 12
                             spacing: 8
                             Text {
                                 text: (canvas.isDuplicateSplit ? "Vista duplicada · " : "Referencia · ") + canvas.splitTitle
-                                color: currentTheme.textPrimary
+                                color: m3.onSurface
                                 font.pixelSize: root.uiFontSm
-                                font.bold: true
+                                font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             Text {
                                 text: "⇄"
-                                color: canvasSplit.mirrorView ? currentTheme.accent : currentTheme.textSecondary
+                                color: canvasSplit.mirrorView ? m3.primary : m3.onSurfaceVariant
                                 font.pixelSize: root.uiFontMd
-                                MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvasSplit.setMirrorView(!canvasSplit.mirrorView) }
+                                MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvasSplit.setMirrorView(!canvasSplit.mirrorView) }
                             }
                             Text {
                                 text: Math.round(canvasSplit.zoom * 100) + "%"
-                                color: currentTheme.textSecondary
+                                color: m3.onSurfaceVariant
                                 font.pixelSize: root.uiFontXs
                             }
                             Text {
                                 text: "Centrar"
-                                color: currentTheme.textSecondary
+                                color: m3.primary
                                 font.pixelSize: root.uiFontXs
-                                MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvasSplit.resetCamera() }
+                                MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvasSplit.resetCamera() }
                             }
                             Text {
                                 text: "✕"
-                                color: currentTheme.textSecondary
+                                color: m3.onSurfaceVariant
                                 font.pixelSize: root.uiFontMd
-                                MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: canvas.closeSplitView() }
+                                MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: canvas.closeSplitView() }
                             }
                         }
                     }
                 }
 
                 // -------------------------------------------------------------
-                // ÁRBOL DE CAPAS (DERECHA EN ESCRITORIO / PANEL INTERMEDIO EN VERTICAL)
+                // ÁRBOL DE CAPAS (M3 Side Sheet / Drawer)
                 // -------------------------------------------------------------
                 Rectangle {
                     id: layerTreeDrawer
@@ -2026,70 +2122,58 @@ ApplicationWindow {
                     Layout.column: root.compactMode ? 0 : 3
                     Layout.fillWidth: root.compactMode
                     Layout.fillHeight: !root.compactMode
-                    Layout.preferredWidth: root.compactMode ? -1 : 300
+                    Layout.preferredWidth: root.compactMode ? -1 : 310
                     Layout.preferredHeight: root.compactMode ? Math.round(root.height * 0.30) : -1
-                    color: currentTheme.panelBg
+                    color: m3.surfaceContainerLow
 
-                    Rectangle { visible: !root.compactMode; anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border }
-                    Rectangle { visible: root.compactMode; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: currentTheme.border }
+                    Rectangle { visible: !root.compactMode; anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant }
+                    Rectangle { visible: root.compactMode; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: m3.outlineVariant }
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 8
+                        anchors.margins: 12
+                        spacing: 10
 
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
-                            Text { text: "ÁRBOL DE CAPAS"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; font.bold: true }
+                            Text { text: "Capas"; color: m3.onSurface; font.pixelSize: root.uiFontMd; font.weight: Font.DemiBold }
                             Item { Layout.fillWidth: true }
-                            Button {
-                                text: "+ Hoja"; implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                            M3Button {
+                                text: "+ Hoja"
+                                variant: "filled"
                                 onClicked: canvas.addLayer()
-                                background: Rectangle { color: currentTheme.accent; radius: 6 }
-                                contentItem: Text { text: parent.text; color: "#FFFFFF"; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
-                            Button {
-                                text: "+ Grupo"; implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                            M3Button {
+                                text: "+ Grupo"
+                                variant: "tonal"
                                 onClicked: canvas.addGroup()
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
-                            Button {
-                                text: "Dup"; implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                            M3Button {
+                                text: "Dup"
+                                variant: "outlined"
                                 onClicked: canvas.duplicateActiveLayer()
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
                         }
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
-                            TextField {
-                                Layout.fillWidth: true; implicitHeight: root.uiBtnSmH
+                            spacing: 8
+                            M3TextField {
+                                Layout.fillWidth: true
+                                implicitHeight: root.uiBtnSmH
                                 placeholderText: "Buscar hoja / capa..."
-                                placeholderTextColor: currentTheme.textSecondary
-                                color: currentTheme.textPrimary
-                                font.pixelSize: root.uiFontSm
                                 text: canvas.layerSearchQuery
                                 onTextChanged: canvas.setLayerSearchQuery(text)
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
                             }
-                            Button {
-                                text: canvas.layerFilterMode === "all" ? "Todas" : (canvas.layerFilterMode === "visible" ? "Vis" : "Bloq")
-                                implicitHeight: root.uiBtnSmH
-                                leftPadding: 10; rightPadding: 10
+                            M3Button {
+                                text: canvas.layerFilterMode === "all" ? "Todas" : (canvas.layerFilterMode === "visible" ? "Visibles" : "Bloq")
+                                variant: "outlined"
                                 onClicked: {
                                     if (canvas.layerFilterMode === "all") canvas.setLayerFilterMode("visible")
                                     else if (canvas.layerFilterMode === "visible") canvas.setLayerFilterMode("locked")
                                     else canvas.setLayerFilterMode("all")
                                 }
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
                         }
 
@@ -2097,39 +2181,39 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
-                            spacing: 6
+                            spacing: 8
                             model: canvas.layersModel
                             delegate: Rectangle {
                                 width: ListView.view.width
-                                height: 70
-                                radius: 7
-                                color: modelData.active ? currentTheme.accentSoft : currentTheme.cardBg
-                                border.color: modelData.active ? currentTheme.accent : currentTheme.border
+                                height: 76
+                                radius: 12
+                                color: modelData.active ? m3.secondaryContainer : m3.surfaceContainer
+                                border.color: modelData.active ? m3.primary : m3.outlineVariant
+                                border.width: modelData.active ? 1.5 : 1
                                 property bool editingRowName: false
 
                                 Column {
                                     anchors.fill: parent
-                                    anchors.margins: 8
-                                    anchors.leftMargin: 8 + modelData.depth * 14
-                                    spacing: 5
+                                    anchors.margins: 9
+                                    anchors.leftMargin: 9 + modelData.depth * 14
+                                    spacing: 6
 
                                     RowLayout {
                                         width: parent.width
-                                        spacing: 5
-                                        Button {
+                                        spacing: 6
+                                        M3Button {
                                             visible: modelData.isGroup
                                             text: modelData.expanded ? "▾" : "▸"
-                                            implicitWidth: 22; implicitHeight: 24
+                                            variant: "text"
+                                            implicitWidth: 24; implicitHeight: 24
                                             onClicked: canvas.toggleLayerExpanded(modelData.id)
-                                            background: Rectangle { color: "transparent" }
-                                            contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
-                                        Button {
+                                        M3Button {
                                             text: modelData.visible ? "👁" : "—"
-                                            implicitWidth: 26; implicitHeight: 24
+                                            variant: "tonal"
+                                            implicitWidth: 28; implicitHeight: 26
+                                            customTextColor: modelData.visible ? m3.primary : m3.onSurfaceVariant
                                             onClicked: canvas.toggleLayerVisible(modelData.id)
-                                            background: Rectangle { color: currentTheme.canvasBg; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: modelData.visible ? "#34D399" : currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
                                         Image {
                                             visible: !modelData.isGroup
@@ -2142,69 +2226,58 @@ ApplicationWindow {
                                             visible: !editingRowName
                                             Layout.fillWidth: true
                                             text: (modelData.clipping ? "↳ " : "") + modelData.name
-                                            color: currentTheme.textPrimary
+                                            color: modelData.active ? m3.onSecondaryContainer : m3.onSurface
                                             font.pixelSize: root.uiFontSm
-                                            font.bold: Boolean(modelData.active)
+                                            font.weight: modelData.active ? Font.DemiBold : Font.Medium
                                             elide: Text.ElideRight
                                         }
-                                        TextField {
+                                        M3TextField {
                                             id: rowRenameField
                                             visible: editingRowName
-                                            Layout.fillWidth: true; implicitHeight: 24
+                                            Layout.fillWidth: true; implicitHeight: 26
                                             text: modelData.name
-                                            font.pixelSize: root.uiFontSm; padding: 3
-                                            color: currentTheme.textPrimary
-                                            background: Rectangle { color: currentTheme.canvasBg; border.color: currentTheme.accent; radius: 4 }
+                                            padding: 4
                                             onAccepted: { canvas.renameLayer(modelData.id, text); editingRowName = false }
                                             onActiveFocusChanged: { if (!activeFocus && editingRowName) { canvas.renameLayer(modelData.id, text); editingRowName = false } }
                                         }
-                                        Button {
+                                        M3Button {
                                             text: modelData.blendMode
+                                            variant: "tonal"
                                             implicitHeight: 24
-                                            leftPadding: 6; rightPadding: 6
+                                            customTextColor: m3.primary
                                             onClicked: canvas.cycleLayerBlendMode(modelData.id)
-                                            background: Rectangle { color: currentTheme.canvasBg; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: "#93C5FD"; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
-                                        Button {
+                                        M3Button {
                                             visible: !modelData.isGroup
                                             text: "↳"
-                                            implicitWidth: 24; implicitHeight: 24
+                                            active: modelData.clipping
+                                            implicitWidth: 26; implicitHeight: 24
                                             onClicked: canvas.toggleLayerClipping(modelData.id)
-                                            background: Rectangle { color: modelData.clipping ? "#0284C7" : currentTheme.canvasBg; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: modelData.clipping ? "#FFFFFF" : currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
-                                        Button {
+                                        M3Button {
                                             text: modelData.locked ? "🔒" : "🔓"
-                                            implicitWidth: 24; implicitHeight: 24
+                                            variant: "tonal"
+                                            implicitWidth: 26; implicitHeight: 24
                                             onClicked: canvas.toggleLayerLocked(modelData.id)
-                                            background: Rectangle { color: currentTheme.canvasBg; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: modelData.locked ? "#FBBF24" : currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
                                     }
 
                                     RowLayout {
                                         width: parent.width
-                                        spacing: 5
-                                        Text { text: Math.round(modelData.opacity * 100) + "%"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; Layout.preferredWidth: 34 }
-                                        Slider { Layout.fillWidth: true; implicitHeight: 20; from: 0.0; to: 1.0; value: modelData.opacity; onMoved: canvas.setLayerOpacity(modelData.id, value) }
-                                        Button {
-                                            text: "↑"; implicitWidth: 24; implicitHeight: 22
+                                        spacing: 6
+                                        Text { text: Math.round(modelData.opacity * 100) + "%"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs; Layout.preferredWidth: 36 }
+                                        M3Slider { Layout.fillWidth: true; implicitHeight: 22; from: 0.0; to: 1.0; value: modelData.opacity; onMoved: canvas.setLayerOpacity(modelData.id, value) }
+                                        M3Button {
+                                            text: "↑"; variant: "tonal"; implicitWidth: 26; implicitHeight: 24
                                             onClicked: canvas.moveLayerUp(modelData.id)
-                                            background: Rectangle { color: currentTheme.canvasBg; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
-                                        Button {
-                                            text: "↓"; implicitWidth: 24; implicitHeight: 22
+                                        M3Button {
+                                            text: "↓"; variant: "tonal"; implicitWidth: 26; implicitHeight: 24
                                             onClicked: canvas.moveLayerDown(modelData.id)
-                                            background: Rectangle { color: currentTheme.canvasBg; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
-                                        Button {
-                                            text: "✕"; implicitWidth: 24; implicitHeight: 22
+                                        M3Button {
+                                            text: "✕"; variant: "danger"; implicitWidth: 26; implicitHeight: 24
                                             onClicked: canvas.removeLayer(modelData.id)
-                                            background: Rectangle { color: "#3B1D22"; radius: 4 }
-                                            contentItem: Text { text: parent.text; color: "#FCA5A5"; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         }
                                     }
                                 }
@@ -2222,20 +2295,17 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
-                            Button {
-                                Layout.fillWidth: true; implicitHeight: root.uiBtnSmH
-                                text: "Importar PNG/JPG como hoja"
+                            spacing: 8
+                            M3Button {
+                                Layout.fillWidth: true
+                                text: "Importar PNG/JPG"
+                                variant: "tonal"
                                 onClicked: canvas.importImageAsLayerWithDialog()
-                                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                             }
-                            Button {
-                                implicitHeight: root.uiBtnSmH; text: "Limpiar"
-                                leftPadding: 12; rightPadding: 12
+                            M3Button {
+                                text: "Limpiar"
+                                variant: "danger"
                                 onClicked: canvas.clearActiveLayer()
-                                background: Rectangle { color: "#3B1D22"; radius: 6 }
-                                contentItem: Text { text: parent.text; color: "#FCA5A5"; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
                         }
                     }
@@ -2245,7 +2315,7 @@ ApplicationWindow {
     }
 
     // =========================================================================
-    // DRAWER SUPERPUESTO DE PROYECTOS EN MODO COMPACTO / VERTICAL
+    // DRAWER SUPERPUESTO DE PROYECTOS EN MODO COMPACTO / VERTICAL (M3 MODAL DRAWER)
     // =========================================================================
     Item {
         id: compactVaultOverlay
@@ -2255,7 +2325,7 @@ ApplicationWindow {
 
         Rectangle {
             anchors.fill: parent
-            color: "#80000000"
+            color: "#8A000000"
             MouseArea {
                 anchors.fill: parent
                 onClicked: root.showVaultPanel = false
@@ -2266,10 +2336,12 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
-            width: Math.min(320, Math.round(parent.width * 0.86))
-            color: currentTheme.panelBg
+            width: Math.min(330, Math.round(parent.width * 0.86))
+            topRightRadius: 16
+            bottomRightRadius: 16
+            color: m3.surfaceContainerLow
 
-            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: currentTheme.border }
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: m3.outlineVariant }
 
             Loader {
                 anchors.fill: parent
@@ -2280,53 +2352,50 @@ ApplicationWindow {
     }
 
     // =========================================================================
-    // POPOVER CONTEXTUAL DE PESTAÑA ACTIVA (Opacidad, Hold Frames, Papel...)
+    // POPOVER CONTEXTUAL DE PESTAÑA ACTIVA (M3 MENU / DIALOG SHEET)
     // =========================================================================
     Popup {
         id: layerOptionsPopup
-        width: Math.min(300, root.width - 20)
-        padding: 14
+        width: Math.min(316, root.width - 20)
+        padding: 16
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-        background: Rectangle { color: currentTheme.panelBg; border.color: currentTheme.border; border.width: 1; radius: 10 }
+        background: Rectangle { color: m3.surfaceContainerHigh; border.color: m3.outlineVariant; border.width: 1; radius: 16 }
 
         contentItem: Column {
-            spacing: 10
+            spacing: 12
             visible: root.popoverLayerData !== null
 
             RowLayout {
                 width: parent.width
-                Text { text: "Ajustes de hoja / capa"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontMd; font.bold: true; Layout.fillWidth: true }
+                Text { text: "Ajustes de hoja / capa"; color: m3.onSurface; font.pixelSize: root.uiFontMd; font.weight: Font.DemiBold; Layout.fillWidth: true }
                 Text {
                     text: "✕"
-                    color: currentTheme.textSecondary
+                    color: m3.onSurfaceVariant
                     font.pixelSize: root.uiFontMd
-                    MouseArea { anchors.fill: parent; anchors.margins: -5; onClicked: layerOptionsPopup.close() }
+                    MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: layerOptionsPopup.close() }
                 }
             }
 
-            TextField {
+            M3TextField {
                 width: parent.width
                 implicitHeight: root.uiBtnSmH
                 text: root.popoverLayerData ? root.popoverLayerData.name : ""
-                color: currentTheme.textPrimary
-                font.pixelSize: root.uiFontSm
                 onAccepted: if (root.popoverLayerData) canvas.renameLayer(root.popoverLayerData.id, text)
-                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
             }
 
             Column {
                 width: parent.width; spacing: 4
                 RowLayout {
                     width: parent.width
-                    Text { text: "Opacidad"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                    Text { text: "Opacidad"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                     Item { Layout.fillWidth: true }
-                    Text { text: (root.popoverLayerData ? Math.round(root.popoverLayerData.opacity * 100) : 100) + "%"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                    Text { text: (root.popoverLayerData ? Math.round(root.popoverLayerData.opacity * 100) : 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                 }
-                Slider {
-                    width: parent.width; implicitHeight: root.uiSliderH
+                M3Slider {
+                    width: parent.width
                     from: 0.0; to: 1.0
                     value: root.popoverLayerData ? root.popoverLayerData.opacity : 1.0
                     onMoved: if (root.popoverLayerData) canvas.setLayerOpacity(root.popoverLayerData.id, value)
@@ -2337,68 +2406,64 @@ ApplicationWindow {
                 width: parent.width; spacing: 4
                 RowLayout {
                     width: parent.width
-                    Text { text: "Duración al animar (Hold)"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+                    Text { text: "Duración al animar (Hold)"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                     Item { Layout.fillWidth: true }
-                    Text { text: (root.popoverLayerData ? root.popoverLayerData.holdFrames : 1) + " frames"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; font.bold: true }
+                    Text { text: (root.popoverLayerData ? root.popoverLayerData.holdFrames : 1) + " frames"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                 }
-                Slider {
-                    width: parent.width; implicitHeight: root.uiSliderH
+                M3Slider {
+                    width: parent.width
                     from: 1; to: 8; stepSize: 1
                     value: root.popoverLayerData ? root.popoverLayerData.holdFrames : 1
                     onMoved: if (root.popoverLayerData) canvas.setLayerHoldFrames(root.popoverLayerData.id, Math.round(value))
                 }
             }
 
-            Button {
-                width: parent.width; implicitHeight: root.uiBtnSmH
+            M3Button {
+                width: parent.width
                 text: "Modo: " + (root.popoverLayerData ? root.popoverLayerData.blendMode : "Normal")
+                variant: "tonal"
+                customTextColor: m3.primary
                 onClicked: if (root.popoverLayerData) canvas.cycleLayerBlendMode(root.popoverLayerData.id)
-                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                contentItem: Text { text: parent.text; color: "#93C5FD"; font.pixelSize: root.uiFontSm; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
 
             GridLayout {
-                width: parent.width; columns: 2; rowSpacing: 6; columnSpacing: 6
-                Button {
+                width: parent.width; columns: 2; rowSpacing: 8; columnSpacing: 8
+                M3Button {
                     Layout.fillWidth: true; implicitHeight: root.uiBtnH
+                    radiusPx: 10
                     text: "↳ Máscara recorte"
+                    active: root.popoverLayerData && root.popoverLayerData.clipping
                     onClicked: if (root.popoverLayerData) canvas.toggleLayerClipping(root.popoverLayerData.id)
-                    background: Rectangle {
-                        color: (root.popoverLayerData && root.popoverLayerData.clipping) ? currentTheme.accentSoft : currentTheme.cardBg
-                        border.color: (root.popoverLayerData && root.popoverLayerData.clipping) ? currentTheme.accent : currentTheme.border
-                        radius: 6
-                    }
-                    contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
-                Button {
+                M3Button {
                     Layout.fillWidth: true; implicitHeight: root.uiBtnH
+                    radiusPx: 10
                     text: (root.popoverLayerData && root.popoverLayerData.locked) ? "🔒 Bloqueada" : "🔓 Bloquear"
+                    variant: "outlined"
                     onClicked: if (root.popoverLayerData) canvas.toggleLayerLocked(root.popoverLayerData.id)
-                    background: Rectangle { color: currentTheme.cardBg; border.color: currentTheme.border; radius: 6 }
-                    contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
-                Button {
+                M3Button {
                     Layout.fillWidth: true; implicitHeight: root.uiBtnH
+                    radiusPx: 10
                     text: "Duplicar hoja"
+                    variant: "tonal"
                     onClicked: { canvas.duplicateActiveLayer(); layerOptionsPopup.close() }
-                    background: Rectangle { color: currentTheme.cardBg; border.color: currentTheme.border; radius: 6 }
-                    contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
-                Button {
+                M3Button {
                     Layout.fillWidth: true; implicitHeight: root.uiBtnH
+                    radiusPx: 10
                     text: "Eliminar"
+                    variant: "danger"
                     onClicked: { if (root.popoverLayerData) canvas.removeLayer(root.popoverLayerData.id); layerOptionsPopup.close() }
-                    background: Rectangle { color: "#3B1D22"; border.color: currentTheme.border; radius: 6 }
-                    contentItem: Text { text: parent.text; color: "#FCA5A5"; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
 
-            Rectangle { width: parent.width; height: 1; color: currentTheme.border }
+            Rectangle { width: parent.width; height: 1; color: m3.outlineVariant }
 
             RowLayout {
                 width: parent.width
-                Text { text: "Papel de fondo"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
-                Switch {
+                Text { text: "Papel de fondo"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                M3Switch {
                     checked: canvas.paperVisible
                     onToggled: canvas.togglePaperVisible()
                 }
@@ -2407,39 +2472,35 @@ ApplicationWindow {
     }
 
     // =========================================================================
-    // POPUPS INTEGRADOS (cero ventanas secundarias)
+    // DIÁLOGOS MATERIAL DESIGN 3 INTEGRADOS
     // =========================================================================
     Popup {
         id: newDocPopup
         anchors.centerIn: parent
-        width: Math.min(368, root.width - 24)
+        width: Math.min(388, root.width - 24)
         modal: true
         focus: true
-        padding: 16
+        padding: 20
         property int selW: 2048
         property int selH: 1280
         property string selPaper: "#F6F4EE"
         property bool saveInVault: true
 
-        background: Rectangle { color: currentTheme.panelBg; border.color: currentTheme.accent; border.width: 1; radius: 10 }
+        background: Rectangle { color: m3.surfaceContainerHigh; border.color: m3.outlineVariant; border.width: 1; radius: 22 }
 
         contentItem: Column {
-            spacing: 12
-            Text { text: "Nuevo Proyecto / Cuaderno"; color: currentTheme.textPrimary; font.pixelSize: root.uiFontLg; font.bold: true }
-            TextField {
+            spacing: 14
+            Text { text: "Nuevo Proyecto / Cuaderno"; color: m3.onSurface; font.pixelSize: root.uiFontLg; font.weight: Font.DemiBold }
+            M3TextField {
                 id: newDocNameField
                 width: parent.width
-                implicitHeight: root.uiBtnH
                 text: "Boceto_" + Math.floor(Math.random() * 900 + 100)
                 placeholderText: "Nombre del proyecto"
-                font.pixelSize: root.uiFontSm
-                color: currentTheme.textPrimary
-                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
             }
-            Text { text: "Formatos rápidos"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontXs }
+            Text { text: "Formatos rápidos"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs; font.weight: Font.Medium }
             GridLayout {
                 width: parent.width
-                columns: 2; rowSpacing: 6; columnSpacing: 6
+                columns: 2; rowSpacing: 8; columnSpacing: 8
                 Repeater {
                     model: [
                         { label: "HD Panorámico (2048×1280)", w: 2048, h: 1280 },
@@ -2447,24 +2508,25 @@ ApplicationWindow {
                         { label: "A4 Vertical (2480×3508)", w: 2480, h: 3508 },
                         { label: "4K UHD (3840×2160)", w: 3840, h: 2160 }
                     ]
-                    delegate: Button {
+                    delegate: M3Button {
                         Layout.fillWidth: true; implicitHeight: root.uiBtnH
+                        radiusPx: 10
                         text: modelData.label
+                        active: newDocPopup.selW === modelData.w && newDocPopup.selH === modelData.h
+                        variant: active ? "filled" : "tonal"
                         onClicked: { newDocPopup.selW = modelData.w; newDocPopup.selH = modelData.h }
-                        background: Rectangle { color: (newDocPopup.selW === modelData.w && newDocPopup.selH === modelData.h) ? currentTheme.accent : currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
-                        contentItem: Text { text: parent.text; color: (newDocPopup.selW === modelData.w && newDocPopup.selH === modelData.h) ? "#FFFFFF" : currentTheme.textPrimary; font.pixelSize: root.uiFontXs; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                     }
                 }
             }
             Row {
-                spacing: 8
-                Text { text: "Papel:"; color: currentTheme.textSecondary; font.pixelSize: root.uiFontSm; anchors.verticalCenter: parent.verticalCenter }
+                spacing: 10
+                Text { text: "Papel:"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontSm; anchors.verticalCenter: parent.verticalCenter }
                 Repeater {
                     model: ["#F6F4EE", "#FFFFFF", "#D8D2C5", "#242730"]
                     delegate: Rectangle {
-                        width: 28; height: 28; radius: 5; color: modelData
-                        border.color: newDocPopup.selPaper === modelData ? currentTheme.accent : currentTheme.border
-                        border.width: newDocPopup.selPaper === modelData ? 2 : 1
+                        width: 30; height: 30; radius: 8; color: modelData
+                        border.color: newDocPopup.selPaper === modelData ? m3.primary : m3.outlineVariant
+                        border.width: newDocPopup.selPaper === modelData ? 2.5 : 1
                         MouseArea { anchors.fill: parent; onClicked: newDocPopup.selPaper = modelData }
                     }
                 }
@@ -2473,30 +2535,28 @@ ApplicationWindow {
                 checked: newDocPopup.saveInVault
                 text: "Guardar inmediatamente en Proyectos (.canvas)"
                 onToggled: newDocPopup.saveInVault = checked
-                contentItem: Text { text: parent.text; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; leftPadding: parent.indicator.width + 8; verticalAlignment: Text.AlignVCenter }
+                contentItem: Text { text: parent.text; color: m3.onSurface; font.pixelSize: root.uiFontSm; leftPadding: parent.indicator.width + 8; verticalAlignment: Text.AlignVCenter }
             }
             RowLayout {
                 width: parent.width
-                Button {
-                    text: "Cancelar"
-                    implicitHeight: root.uiBtnH
-                    leftPadding: 14; rightPadding: 14
-                    onClicked: newDocPopup.close()
-                    background: Rectangle { color: currentTheme.cardBg; radius: 6 }
-                    contentItem: Text { text: parent.text; color: currentTheme.textSecondary; font.pixelSize: root.uiFontSm; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
+                spacing: 8
                 Item { Layout.fillWidth: true }
-                Button {
-                    text: "Crear lienzo"
+                M3Button {
+                    text: "Cancelar"
+                    variant: "text"
                     implicitHeight: root.uiBtnH
-                    leftPadding: 16; rightPadding: 16
+                    onClicked: newDocPopup.close()
+                }
+                M3Button {
+                    text: "Crear lienzo"
+                    variant: "filled"
+                    implicitHeight: root.uiBtnH
+                    radiusPx: 18
                     onClicked: {
                         if (newDocPopup.saveInVault) canvas.createVaultProject(newDocPopup.selW, newDocPopup.selH, newDocNameField.text, newDocPopup.selPaper)
                         else canvas.newDocumentTab(newDocPopup.selW, newDocPopup.selH, newDocNameField.text, newDocPopup.selPaper)
                         newDocPopup.close()
                     }
-                    background: Rectangle { color: currentTheme.accent; radius: 6 }
-                    contentItem: Text { text: parent.text; color: "#FFFFFF"; font.pixelSize: root.uiFontSm; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
         }
@@ -2505,20 +2565,19 @@ ApplicationWindow {
     Popup {
         id: commandPalettePopup
         anchors.centerIn: parent
-        width: Math.min(460, root.width - 24)
-        height: Math.min(420, root.height - 40)
-        modal: true; focus: true; padding: 14
-        background: Rectangle { color: currentTheme.panelBg; border.color: currentTheme.accent; border.width: 1; radius: 10 }
+        width: Math.min(480, root.width - 24)
+        height: Math.min(440, root.height - 40)
+        modal: true; focus: true; padding: 16
+        background: Rectangle { color: m3.surfaceContainerHigh; border.color: m3.outlineVariant; border.width: 1; radius: 22 }
 
         contentItem: ColumnLayout {
-            spacing: 10
-            TextField {
+            spacing: 12
+            M3TextField {
                 id: cmdSearchField
-                Layout.fillWidth: true; implicitHeight: 38
+                Layout.fillWidth: true; implicitHeight: 42
                 placeholderText: "Buscar hoja, pincel, regla o acción..."
-                color: currentTheme.textPrimary; font.pixelSize: root.uiFontMd
+                font.pixelSize: root.uiFontMd
                 onTextChanged: root.rebuildCommandList(text)
-                background: Rectangle { color: currentTheme.cardBg; radius: 6; border.color: currentTheme.border }
                 onAccepted: {
                     if (commandModel.count > 0) {
                         var first = commandModel.get(0)
@@ -2528,14 +2587,14 @@ ApplicationWindow {
             }
             ListView {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                clip: true; spacing: 4; model: commandModel
+                clip: true; spacing: 6; model: commandModel
                 delegate: Rectangle {
-                    width: ListView.view.width; height: 38; radius: 6
-                    color: cmdMa.containsMouse ? currentTheme.accentSoft : currentTheme.cardBg
+                    width: ListView.view.width; height: 42; radius: 12
+                    color: cmdMa.containsMouse ? m3.secondaryContainer : m3.surfaceContainer
                     RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
-                        Text { text: model.kind; color: currentTheme.accent; font.pixelSize: root.uiFontXs; font.bold: true; Layout.preferredWidth: 78 }
-                        Text { text: model.title; color: currentTheme.textPrimary; font.pixelSize: root.uiFontSm; Layout.fillWidth: true; elide: Text.ElideRight }
+                        anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                        Text { text: model.kind; color: m3.primary; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold; Layout.preferredWidth: 78 }
+                        Text { text: model.title; color: cmdMa.containsMouse ? m3.onSecondaryContainer : m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true; elide: Text.ElideRight }
                     }
                     MouseArea { id: cmdMa; anchors.fill: parent; hoverEnabled: true; onClicked: root.executeCommand(model.actionId, model.targetId) }
                 }
@@ -2546,28 +2605,28 @@ ApplicationWindow {
     Popup {
         id: exchangeReportPopup
         anchors.centerIn: parent
-        width: Math.min(440, root.width - 24)
-        modal: true; focus: true; padding: 16
-        background: Rectangle { color: currentTheme.panelBg; border.color: currentTheme.border; border.width: 1; radius: 10 }
+        width: Math.min(450, root.width - 24)
+        modal: true; focus: true; padding: 20
+        background: Rectangle { color: m3.surfaceContainerHigh; border.color: m3.outlineVariant; border.width: 1; radius: 22 }
 
         contentItem: Column {
-            spacing: 10
-            Text { text: "Informe — " + (canvas.lastExchangeReport.format || ""); color: currentTheme.textPrimary; font.pixelSize: root.uiFontLg; font.bold: true; width: parent.width; wrapMode: Text.WordWrap }
+            spacing: 12
+            Text { text: "Informe — " + (canvas.lastExchangeReport.format || ""); color: m3.onSurface; font.pixelSize: root.uiFontLg; font.weight: Font.DemiBold; width: parent.width; wrapMode: Text.WordWrap }
             Text {
                 visible: (canvas.lastExchangeReport.errorMessage || "").length > 0
                 text: canvas.lastExchangeReport.errorMessage || ""
-                color: "#FCA5A5"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: parent.width
+                color: m3.onErrorContainer; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: parent.width
             }
-            Repeater { model: canvas.lastExchangeReport.preserved || []; delegate: Text { text: "✓ " + modelData; color: "#34D399"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 32 } }
-            Repeater { model: canvas.lastExchangeReport.approximated || []; delegate: Text { text: "~ " + modelData; color: "#FBBF24"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 32 } }
-            Repeater { model: canvas.lastExchangeReport.unsupported || []; delegate: Text { text: "! " + modelData; color: "#F87171"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 32 } }
-            Button {
-                anchors.right: parent.right; text: "Entendido"
+            Repeater { model: canvas.lastExchangeReport.preserved || []; delegate: Text { text: "✓ " + modelData; color: "#34D399"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 40 } }
+            Repeater { model: canvas.lastExchangeReport.approximated || []; delegate: Text { text: "~ " + modelData; color: "#FBBF24"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 40 } }
+            Repeater { model: canvas.lastExchangeReport.unsupported || []; delegate: Text { text: "! " + modelData; color: "#F87171"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 40 } }
+            M3Button {
+                anchors.right: parent.right
+                text: "Entendido"
+                variant: "filled"
+                radiusPx: 18
                 implicitHeight: root.uiBtnH
-                leftPadding: 16; rightPadding: 16
                 onClicked: exchangeReportPopup.close()
-                background: Rectangle { color: currentTheme.accent; radius: 6 }
-                contentItem: Text { text: parent.text; color: "#FFFFFF"; font.pixelSize: root.uiFontSm; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
         }
     }

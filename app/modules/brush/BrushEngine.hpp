@@ -76,6 +76,7 @@ private:
         double angleRad = 0.0;
         double scatterOffsetX = 0.0;
         double scatterOffsetY = 0.0;
+        float pressure01 = 0.75f;
     };
 
     struct StrokePathState {
@@ -122,7 +123,11 @@ private:
 
     float sampleRadialLut(float rSq) const noexcept;
     float sampleBitmapTip(TipKind kind, float u, float v) const noexcept;
-    float sampleGrainAtDoc(double docX, double docY, float rawMask) const noexcept;
+    float sampleGrainAtDoc(double docX,
+                           double docY,
+                           float rawMask,
+                           float pressure01,
+                           float* outToothCeiling = nullptr) const noexcept;
     std::uint64_t nextRng() noexcept;
     double nextUnitRand() noexcept;
 

@@ -113,9 +113,10 @@ SurfaceSystem::bufferFor(PaperSurfaceType type) const noexcept {
 float SurfaceSystem::sampleHeight(PaperSurfaceType type, double docX, double docY, double scale) const noexcept {
     if (type == PaperSurfaceType::None) return 1.0f;
 
-    const double safeScale = std::clamp(scale, 0.2, 4.0);
-    const double sx = docX * safeScale;
-    const double sy = docY * safeScale;
+    const double safeSize = std::clamp(scale, 0.25, 4.0);
+    const double invScale = 1.0 / safeSize;
+    const double sx = docX * invScale;
+    const double sy = docY * invScale;
 
     const int ix = static_cast<int>(std::floor(sx));
     const int iy = static_cast<int>(std::floor(sy));
@@ -149,16 +150,39 @@ float SurfaceSystem::modulateMask(PaperSurfaceType type,
                                   double scale,
                                   float rawMask,
                                   double grainStrength) const noexcept {
+    return modulateMask(type, docX, docY, scale, rawMask, grainStrength, false, 0.65f);
+}
+
+float SurfaceSystem::modulateMask(PaperSurfaceType type,
+                                  double docX,
+                                  double docY,
+                                  double scale,
+                                  float rawMask,
+                                  double grainStrength,
+                                  bool isWetMedium,
+                                  float pressure01) const noexcept {
     if (type == PaperSurfaceType::None || grainStrength <= 0.001) {
         return rawMask;
     }
     const float strength = clamp01(static_cast<float>(grainStrength));
     const float height = sampleHeight(type, docX, docY, scale);
-    // Diente real de papel: las zonas suaves y bordes del trazo solo depositan pigmento
-    // en las crestas del papel. Con relieve medio/alto, los valles caen a cero para
-    // que múltiples dabs superpuestos conserven el contorno quebrado por el lienzo.
-    const float cutoff = (1.0f - rawMask) * 0.90f;
-    const float rawTooth = clamp01((height - cutoff) * 2.2f);
+    const float press = clamp01(pressure01);
+
+    if (isWetMedium) {
+        // Medios húmedos: borde orgánico + ligera granulación en valles del papel
+        const float granulation = clamp01((1.0f - height) * 0.45f + height * 0.75f);
+        const float cutoff = (1.0f - rawMask) * 0.76f;
+        const float edgeTooth = clamp01((height - cutoff) * 1.9f + rawMask * 0.25f);
+        const float wetFactor = edgeTooth * (0.78f + 0.22f * granulation);
+        const float leak = clamp01(1.0f - strength * 1.15f);
+        return clamp01(rawMask * (leak + (1.0f - leak) * wetFactor));
+    }
+
+    // Medios secos (grafito, carboncillo, tinta texturizada):
+    // Mayor presión empuja el pigmento hacia los valles; poca presión y bordes suaves
+    // quedan retenidos exclusivamente en las crestas del papel.
+    const float cutoff = (1.0f - rawMask) * (1.05f - press * 0.30f);
+    const float rawTooth = clamp01((height - cutoff) * 2.35f);
     const float valleyLeak = clamp01(1.0f - strength * 1.45f);
     const float effectiveTooth = valleyLeak + (1.0f - valleyLeak) * rawTooth;
     return clamp01(rawMask * effectiveTooth);
@@ -168,19 +192,22 @@ ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(PaperSurfaceType type,
                                                 int docX,
                                                 int docY,
                                                 ColorRGBA8 baseColor,
-                                                double visualStrength) const noexcept {
+                                                double visualStrength,
+                                                double scale) const noexcept {
     if (type == PaperSurfaceType::None || visualStrength <= 0.001) {
         return baseColor;
     }
-    const float h = sampleHeight(type, static_cast<double>(docX), static_cast<double>(docY), 1.0);
-    const float offset = (h - 0.5f) * 2.0f * static_cast<float>(visualStrength) * 255.0f;
+    const float h = sampleHeight(type, static_cast<double>(docX), static_cast<double>(docY), scale);
+    const float hDiag = sampleHeight(type, static_cast<double>(docX) - scale, static_cast<double>(docY) - scale, scale);
+    const float relief = (h - 0.5f) * 1.15f + (h - hDiag) * 1.35f;
+    const float offset = relief * static_cast<float>(visualStrength) * 255.0f;
     auto clampCh = [](float v) noexcept -> std::uint8_t {
         return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(v)), 0, 255));
     };
     return ColorRGBA8{
         clampCh(static_cast<float>(baseColor.r) + offset),
-        clampCh(static_cast<float>(baseColor.g) + offset),
-        clampCh(static_cast<float>(baseColor.b) + offset * 1.05f),
+        clampCh(static_cast<float>(baseColor.g) + offset * 0.98f),
+        clampCh(static_cast<float>(baseColor.b) + offset * 0.94f),
         baseColor.a
     };
 }
