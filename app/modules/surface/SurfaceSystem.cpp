@@ -60,26 +60,30 @@ const BakedSurfaces& sharedBakedSurfaces() {
                 // 1. Bristol grano fino: diente sutil de alta frecuencia + fibra suave
                 const float f1 = periodicNoise(nx * 32.0, ny * 32.0, 32);
                 const float f2 = periodicNoise(nx * 64.0, ny * 64.0, 64);
-                b->bristol[idx] = clamp01(0.35f + 0.40f * f1 + 0.25f * f2);
+                const float fRaw = 0.60f * f1 + 0.40f * f2;
+                b->bristol[idx] = clamp01((fRaw - 0.5f) * 2.1f + 0.55f);
 
-                // 2. Acuarela prensado frío: colinas y valles algodonosos + microporos
+                // 2. Acuarela prensado frío: colinas y valles algodonosos marcados
                 const float w1 = periodicNoise(nx * 16.0, ny * 16.0, 16);
                 const float w2 = periodicNoise(nx * 32.0, ny * 32.0, 32);
                 const float w3 = periodicNoise(nx * 64.0, ny * 64.0, 64);
-                b->watercolor[idx] = clamp01(0.50f * w1 + 0.32f * w2 + 0.18f * w3);
+                const float wRaw = 0.52f * w1 + 0.30f * w2 + 0.18f * w3;
+                b->watercolor[idx] = clamp01((wRaw - 0.49f) * 2.75f + 0.50f);
 
-                // 3. Lienzo lino: urdimbre y trama ortogonal periódica + fibra natural
+                // 3. Lienzo lino: urdimbre y trama ortogonal definida + fibra natural
                 const float warp = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 32.0 * 2.0 * kPi));
                 const float weft = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 32.0 * 2.0 * kPi));
-                const float weave = 0.55f * std::max(warp, weft) + 0.45f * (warp * weft);
+                const float weave = 0.58f * std::max(warp, weft) + 0.42f * (warp * weft);
                 const float linenNoise = periodicNoise(nx * 48.0, ny * 48.0, 48);
-                b->linen[idx] = clamp01(0.72f * weave + 0.28f * linenNoise);
+                const float lRaw = 0.78f * weave + 0.22f * linenNoise;
+                b->linen[idx] = clamp01((lRaw - 0.52f) * 2.35f + 0.50f);
 
-                // 4. Papel verjurado carboncillo: líneas paralelas periódicas + grano cruzado
+                // 4. Papel verjurado carboncillo: líneas paralelas marcadas + grano cruzado
                 const float laidLines = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 24.0 * 2.0 * kPi));
-                const float chainLines = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 4.0 * 2.0 * kPi));
+                const float chainLines = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 6.0 * 2.0 * kPi));
                 const float tooth = periodicNoise(nx * 40.0, ny * 40.0, 40);
-                b->charcoal[idx] = clamp01(0.45f * laidLines + 0.15f * chainLines + 0.40f * tooth);
+                const float cRaw = 0.50f * laidLines + 0.12f * chainLines + 0.38f * tooth;
+                b->charcoal[idx] = clamp01((cRaw - 0.50f) * 2.55f + 0.50f);
             }
         }
         return b;
@@ -150,11 +154,14 @@ float SurfaceSystem::modulateMask(PaperSurfaceType type,
     }
     const float strength = clamp01(static_cast<float>(grainStrength));
     const float height = sampleHeight(type, docX, docY, scale);
-    // Presión alta en el borde interior de la punta tiende a rellenar más valle;
-    // el relieve modula la cobertura entre (1 - strength) y 1.0 + pequeño empuje.
-    const float fillBoost = rawMask * 0.25f;
-    const float relief = clamp01((height + fillBoost) * strength + (1.0f - strength));
-    return clamp01(rawMask * relief);
+    // Diente real de papel: las zonas suaves y bordes del trazo solo depositan pigmento
+    // en las crestas del papel. Con relieve medio/alto, los valles caen a cero para
+    // que múltiples dabs superpuestos conserven el contorno quebrado por el lienzo.
+    const float cutoff = (1.0f - rawMask) * 0.90f;
+    const float rawTooth = clamp01((height - cutoff) * 2.2f);
+    const float valleyLeak = clamp01(1.0f - strength * 1.45f);
+    const float effectiveTooth = valleyLeak + (1.0f - valleyLeak) * rawTooth;
+    return clamp01(rawMask * effectiveTooth);
 }
 
 ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(PaperSurfaceType type,

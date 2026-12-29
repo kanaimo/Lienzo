@@ -461,7 +461,8 @@ float BrushEngine::sampleGrainAtDoc(double docX, double docY, float rawMask) con
     PaperSurfaceType effectiveType = m_paperType;
     double effectiveStrength = m_preset.grainStrength;
     if (effectiveType != PaperSurfaceType::None) {
-        effectiveStrength = std::max(effectiveStrength, 0.30) * m_docGrainStrength;
+        const double floorStrength = m_preset.hasPaperGrain ? 0.72 : 0.52;
+        effectiveStrength = clamp01(std::max(effectiveStrength, floorStrength) * (0.35 + 0.85 * m_docGrainStrength));
     } else if (m_preset.hasPaperGrain) {
         effectiveType = PaperSurfaceType::FineBristol;
     } else {

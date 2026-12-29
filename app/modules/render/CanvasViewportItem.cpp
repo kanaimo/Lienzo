@@ -68,6 +68,7 @@ struct CanvasVertex {
 
 struct CanvasUniforms {
     float mvp[16];
+    float cam[16];
     float params[4];
 };
 
@@ -271,6 +272,11 @@ public:
             const QMatrix4x4 mvp = (*projectionMatrix()) * (*matrix()) * cam;
             CanvasUniforms ubo{};
             std::memcpy(ubo.mvp, mvp.constData(), sizeof(ubo.mvp));
+            std::memcpy(ubo.cam, cam.constData(), sizeof(ubo.cam));
+            ubo.params[0] = static_cast<float>(m_itemWidth);
+            ubo.params[1] = static_cast<float>(m_itemHeight);
+            ubo.params[2] = 0.0f;
+            ubo.params[3] = 0.0f;
             batch->updateDynamicBuffer(m_ubuf.get(), 0, sizeof(ubo), &ubo);
         }
 
@@ -289,6 +295,7 @@ public:
         QRhiCommandBuffer* cb = commandBuffer();
         QRhiRenderTarget* rt = renderTarget();
         if (!cb || !rt || !m_pipeline || !m_vbuf || !m_srb) return;
+        if (m_itemWidth <= 0.5 || m_itemHeight <= 0.5) return;
 
         cb->setGraphicsPipeline(m_pipeline.get());
         cb->setViewport(QRhiViewport(0.0f, 0.0f,
@@ -438,6 +445,7 @@ public:
 CanvasViewportItem::CanvasViewportItem(QQuickItem* parent)
     : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
+    setClip(true);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
 
     DocumentTab firstTab{};
@@ -462,7 +470,7 @@ CanvasViewportItem::CanvasViewportItem(QQuickItem* parent)
     triggerCompositeSync(true);
     sampleMemoryPeak();
 
-    // Bóveda Obsidian en Documentos/ArtStudioVault
+    // Espacio de proyectos en Documentos/ArtStudioVault
     const QString docsDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     m_vaultFolderPath = (docsDir.isEmpty() ? QDir::homePath() : docsDir) + QStringLiteral("/ArtStudioVault");
     QDir().mkpath(m_vaultFolderPath);

@@ -56,7 +56,7 @@ class CanvasViewportItem : public QQuickItem {
     Q_PROPERTY(bool rulerConcentric READ rulerConcentric WRITE setRulerConcentric NOTIFY rulerChanged)
     Q_PROPERTY(QVariantMap rulerGuides READ rulerGuides NOTIFY rulerChanged)
 
-    // Pestañas Obsidian de Capas/Hojas + Bóveda Arc+Obsidian + Vista Dividida
+    // Pestañas de Capas/Hojas + Espacio de Proyectos + Vista Dividida
     Q_PROPERTY(QVariantList tabsModel READ tabsModel NOTIFY tabsChanged)
     Q_PROPERTY(int activeTabIndex READ activeTabIndex NOTIFY tabsChanged)
     Q_PROPERTY(QString vaultFolderPath READ vaultFolderPath NOTIFY vaultChanged)
@@ -177,7 +177,7 @@ public:
     Q_INVOKABLE void setRulerConcentric(bool enabled);
     Q_INVOKABLE void centerRulerInView();
 
-    // Pestañas y Bóveda estilo Arc + Obsidian (workspace.json virtual)
+    // Pestañas y Espacio de Proyectos (workspace.json virtual)
     QVariantList tabsModel() const;
     int activeTabIndex() const noexcept { return m_activeTabIndex; }
     QString vaultFolderPath() const { return m_vaultFolderPath; }
@@ -403,7 +403,7 @@ private:
 
     QTimer m_autosaveTimer;
     QVariantMap m_lastExchangeReport;
-    QString m_statusText = QStringLiteral("Motor v2 + Superficies + Estudio Obsidian");
+    QString m_statusText = QStringLiteral("Motor v2 + Superficies de Papel");
     QString m_telemetryText = QStringLiteral("Lienzo 2048×1280");
 };
 
