@@ -47,6 +47,7 @@ public:
     void setPaperSurfaceParams(const SurfaceSystem* surface,
                                const SurfaceParams& params) noexcept;
     MaterialKind resolveMaterialKind() const noexcept;
+    SurfaceInteractionMode resolveInteractionMode() const noexcept;
 
     void beginStroke(TiledLayerSurface& surface,
                      const NormalizedInputSample& firstSample,

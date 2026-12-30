@@ -515,4 +515,29 @@ ExchangeReport ImageExchange::importOpenRaster(const std::string& oraPath,
     return rep;
 }
 
+bool ImageExchange::importSurfaceFromPngBytes(const std::uint8_t* pngBytes,
+                                              std::size_t byteCount,
+                                              CanvasDocument& doc,
+                                              const std::string& name,
+                                              bool makeSeamless,
+                                              bool& outApproximatedFromRgb,
+                                              const PngDecodeFn& customPngDecoder) {
+    outApproximatedFromRgb = false;
+    if (!pngBytes || byteCount == 0) return false;
+    int w = 0;
+    int h = 0;
+    std::vector<std::uint8_t> rgba;
+    bool decoded = false;
+    if (customPngDecoder) {
+        decoded = customPngDecoder(pngBytes, byteCount, w, h, rgba);
+    }
+    if (!decoded) {
+        decoded = decodeBasicPngRgba(pngBytes, byteCount, w, h, rgba);
+    }
+    if (!decoded || w < 4 || h < 4 || rgba.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4ULL) {
+        return false;
+    }
+    return doc.importCustomPaperImageRgba(w, h, rgba.data(), name, makeSeamless, &outApproximatedFromRgb);
+}
+
 } // namespace studio

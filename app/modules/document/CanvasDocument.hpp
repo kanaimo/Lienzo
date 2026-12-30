@@ -46,7 +46,10 @@ public:
     void newDocument(int widthPx = 2048,
                      int heightPx = 1280,
                      const std::string& name = "Ilustracion 1",
-                     ColorRGBA8 paperColor = ColorRGBA8{246, 244, 238, 255});
+                     ColorRGBA8 paperColor = ColorRGBA8{246, 244, 238, 255},
+                     PaperSurfaceType initialSurface = PaperSurfaceType::None,
+                     double initialScale = 1.0,
+                     double initialStrength = 0.65);
     bool openCanvasFile(const std::string& path);
     bool saveIncremental(const std::string& pathIfUnsaved = "");
     bool saveAsAtomic(const std::string& exportPath);
@@ -66,17 +69,27 @@ public:
     const std::string& currentFilePath() const noexcept { return m_currentFilePath; }
     bool hasUnsavedChanges() const noexcept { return m_hasUnsavedChanges; }
 
-    // Superficie física de papel anclada al documento (Doc 05 + Plan C)
-    void setPaperSurface(PaperSurfaceType type, double scale = 1.0, double strength = 0.65);
-    void setPaperCalibration(double scale, double strength, double contrast, double brightness);
-    void setPaperParams(const SurfaceParams& params);
+    // Superficie física global del documento (Doc 05 + Plan C Complemento)
+    bool isPhysicalSupportLocked() const noexcept { return m_meta.supportPhysicalLocked; }
+    bool hasAnyRasterContent() const noexcept;
+
+    bool setPaperSurface(PaperSurfaceType type, double scale = 1.0, double strength = 0.65);
+    bool setPaperCalibration(double scale, double strength, double contrast, double brightness);
+    bool setPaperParams(const SurfaceParams& params);
     SurfaceParams paperParams() const noexcept;
     bool setCustomPaperTexture(int width,
                                int height,
                                const std::vector<float>& grayscale01,
                                const std::string& name = "CustomSurface",
-                               bool makeSeamless = false);
-    void clearCustomPaperTexture();
+                               bool makeSeamless = false,
+                               bool approximatedFromRgb = false);
+    bool importCustomPaperImageRgba(int width,
+                                    int height,
+                                    const std::uint8_t* rgba,
+                                    const std::string& name = "CustomSurface",
+                                    bool makeSeamless = true,
+                                    bool* outApproximatedFromRgb = nullptr);
+    bool clearCustomPaperTexture();
     void setWorkingColorSpace(WorkingColorSpace cs);
     WorkingColorSpace workingColorSpace() const noexcept { return workingColorSpaceFromString(m_meta.workingColorSpace); }
     PaperSurfaceType paperSurfaceType() const noexcept { return paperSurfaceFromString(m_meta.paperSurface); }
@@ -84,7 +97,21 @@ public:
     double paperGrainStrength() const noexcept { return m_meta.paperGrainStrength; }
     double paperContrast() const noexcept { return m_meta.paperContrast; }
     double paperBrightness() const noexcept { return m_meta.paperBrightness; }
+    bool isCustomSurfaceApproximatedFromRgb() const noexcept { return m_meta.customSurfaceApproximatedFromRgb; }
     const SurfaceSystem& surfaceSystem() const noexcept { return m_surfaceSystem; }
+
+    // Apariencia visual del papel (separada e independiente de la física del soporte)
+    VisualPaperParams visualPaperParams() const noexcept;
+    void setVisualPaperParams(const VisualPaperParams& params);
+    void setVisualPaperEnabled(bool enabled);
+    void setVisualPaperSurface(const std::string& surfaceKey);
+    void setVisualPaperCalibration(double scale, double strength, double contrast, double brightness);
+    bool paperVisualEnabled() const noexcept { return m_meta.paperVisualEnabled; }
+    const std::string& paperVisualSurfaceKey() const noexcept { return m_meta.paperVisualSurface; }
+    double paperVisualScale() const noexcept { return m_meta.paperVisualScale; }
+    double paperVisualStrength() const noexcept { return m_meta.paperVisualStrength; }
+    double paperVisualContrast() const noexcept { return m_meta.paperVisualContrast; }
+    double paperVisualBrightness() const noexcept { return m_meta.paperVisualBrightness; }
 
     bool isPaperVisible() const noexcept;
     bool setPaperVisible(bool visible);

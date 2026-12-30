@@ -367,10 +367,31 @@ inline const char* toString(DocumentSupportMode m) noexcept {
     }
 }
 
+enum class SurfaceInteractionMode : std::uint8_t {
+    Auto = 0,               // Resuelve automáticamente según familia/material
+    Ignore = 1,             // 1. Ignorar soporte del documento
+    EdgesOnly = 2,          // 2. Modificar únicamente bordes / absorción capilar
+    DepositionOnly = 3,     // 3. Modificar únicamente deposición interior de material
+    EdgesAndDeposition = 4  // 4. Modificar bordes y deposición
+};
+
+inline const char* toString(SurfaceInteractionMode m) noexcept {
+    switch (m) {
+        case SurfaceInteractionMode::Auto: return "Auto";
+        case SurfaceInteractionMode::Ignore: return "Ignore";
+        case SurfaceInteractionMode::EdgesOnly: return "EdgesOnly";
+        case SurfaceInteractionMode::DepositionOnly: return "DepositionOnly";
+        case SurfaceInteractionMode::EdgesAndDeposition: return "EdgesAndDeposition";
+        default: return "Auto";
+    }
+}
+
 struct BrushSurfaceConfig {
     SurfaceAnchorMode tipTextureAnchor = SurfaceAnchorMode::StampAnchored;
     SurfaceAnchorMode materialAnchor = SurfaceAnchorMode::Auto;
     DocumentSupportMode documentSupport = DocumentSupportMode::Auto;
+    SurfaceInteractionMode interactionMode = SurfaceInteractionMode::Auto;
+    double supportInfluence = 1.0; // [0..1.5] influencia configurable sobre el soporte
     std::string materialId; // Identificador lógico para futuros modelos de material
 };
 

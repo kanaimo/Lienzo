@@ -77,7 +77,19 @@ bool CanvasStore::initSchema() {
             paper_roughness REAL NOT NULL DEFAULT 0.5,
             custom_surface_width INTEGER NOT NULL DEFAULT 0,
             custom_surface_height INTEGER NOT NULL DEFAULT 0,
-            custom_surface_name TEXT NOT NULL DEFAULT ''
+            custom_surface_name TEXT NOT NULL DEFAULT '',
+            support_physical_locked INTEGER NOT NULL DEFAULT 0,
+            custom_surface_approx_rgb INTEGER NOT NULL DEFAULT 0,
+            paper_visual_enabled INTEGER NOT NULL DEFAULT 1,
+            paper_visual_surface TEXT NOT NULL DEFAULT 'SameAsPhysical',
+            paper_visual_scale REAL NOT NULL DEFAULT 1.0,
+            paper_visual_strength REAL NOT NULL DEFAULT 0.08,
+            paper_visual_contrast REAL NOT NULL DEFAULT 1.0,
+            paper_visual_brightness REAL NOT NULL DEFAULT 0.0,
+            paper_visual_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            paper_visual_offset_x REAL NOT NULL DEFAULT 0.0,
+            paper_visual_offset_y REAL NOT NULL DEFAULT 0.0,
+            paper_visual_invert INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS surface_assets (
@@ -145,7 +157,7 @@ bool CanvasStore::initSchema() {
         return false;
     }
 
-    // Migraciones seguras para archivos .canvas previos (esquemas v1 -> v2 -> v3)
+    // Migraciones seguras para archivos .canvas previos (esquemas v1 -> v2 -> v3 -> v4)
     sqlite3_exec(m_db, "ALTER TABLE layers ADD COLUMN clipping_mask INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE layers ADD COLUMN expanded INTEGER NOT NULL DEFAULT 1;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE layers ADD COLUMN hold_frames INTEGER NOT NULL DEFAULT 1;", nullptr, nullptr, nullptr);
@@ -165,6 +177,18 @@ bool CanvasStore::initSchema() {
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_width INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_height INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_name TEXT NOT NULL DEFAULT '';", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN support_physical_locked INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_approx_rgb INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_enabled INTEGER NOT NULL DEFAULT 1;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_surface TEXT NOT NULL DEFAULT 'SameAsPhysical';", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_scale REAL NOT NULL DEFAULT 1.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_strength REAL NOT NULL DEFAULT 0.08;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_contrast REAL NOT NULL DEFAULT 1.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_brightness REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_rotation_deg REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_offset_x REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_offset_y REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_visual_invert INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
     return true;
 }
 
@@ -176,8 +200,12 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
          paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness,
          working_color_space, paper_rotation_deg, paper_offset_x, paper_offset_y, paper_invert,
          paper_porosity, paper_absorption, paper_roughness,
-         custom_surface_width, custom_surface_height, custom_surface_name)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+         custom_surface_width, custom_surface_height, custom_surface_name,
+         support_physical_locked, custom_surface_approx_rgb,
+         paper_visual_enabled, paper_visual_surface, paper_visual_scale, paper_visual_strength,
+         paper_visual_contrast, paper_visual_brightness, paper_visual_rotation_deg,
+         paper_visual_offset_x, paper_visual_offset_y, paper_visual_invert)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     )SQL";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
@@ -209,6 +237,18 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
     sqlite3_bind_int(stmt, 24, meta.customSurfaceWidth);
     sqlite3_bind_int(stmt, 25, meta.customSurfaceHeight);
     sqlite3_bind_text(stmt, 26, meta.customSurfaceName.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 27, meta.supportPhysicalLocked ? 1 : 0);
+    sqlite3_bind_int(stmt, 28, meta.customSurfaceApproximatedFromRgb ? 1 : 0);
+    sqlite3_bind_int(stmt, 29, meta.paperVisualEnabled ? 1 : 0);
+    sqlite3_bind_text(stmt, 30, meta.paperVisualSurface.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_double(stmt, 31, meta.paperVisualScale);
+    sqlite3_bind_double(stmt, 32, meta.paperVisualStrength);
+    sqlite3_bind_double(stmt, 33, meta.paperVisualContrast);
+    sqlite3_bind_double(stmt, 34, meta.paperVisualBrightness);
+    sqlite3_bind_double(stmt, 35, meta.paperVisualRotationDeg);
+    sqlite3_bind_double(stmt, 36, meta.paperVisualOffsetX);
+    sqlite3_bind_double(stmt, 37, meta.paperVisualOffsetY);
+    sqlite3_bind_int(stmt, 38, meta.paperVisualInvert ? 1 : 0);
 
     const bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
     sqlite3_finalize(stmt);
@@ -222,7 +262,11 @@ bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
                paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness,
                working_color_space, paper_rotation_deg, paper_offset_x, paper_offset_y, paper_invert,
                paper_porosity, paper_absorption, paper_roughness,
-               custom_surface_width, custom_surface_height, custom_surface_name
+               custom_surface_width, custom_surface_height, custom_surface_name,
+               support_physical_locked, custom_surface_approx_rgb,
+               paper_visual_enabled, paper_visual_surface, paper_visual_scale, paper_visual_strength,
+               paper_visual_contrast, paper_visual_brightness, paper_visual_rotation_deg,
+               paper_visual_offset_x, paper_visual_offset_y, paper_visual_invert
         FROM doc_meta WHERE id = 1;
     )SQL";
     sqlite3_stmt* stmt = nullptr;
@@ -238,6 +282,7 @@ bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
         const char* surfTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 10));
         const char* wcsTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 15));
         const char* custNameTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 25));
+        const char* visSurfTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 29));
 
         outMeta.docUuid = uuidTxt ? uuidTxt : "studio-doc-v1";
         outMeta.name = nameTxt ? nameTxt : "Sin titulo";
@@ -264,8 +309,24 @@ bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
         outMeta.customSurfaceWidth = sqlite3_column_int(stmt, 23);
         outMeta.customSurfaceHeight = sqlite3_column_int(stmt, 24);
         outMeta.customSurfaceName = custNameTxt ? custNameTxt : "";
+        outMeta.supportPhysicalLocked = sqlite3_column_int(stmt, 26) != 0;
+        outMeta.customSurfaceApproximatedFromRgb = sqlite3_column_int(stmt, 27) != 0;
+        outMeta.paperVisualEnabled = sqlite3_column_int(stmt, 28) != 0;
+        outMeta.paperVisualSurface = visSurfTxt ? visSurfTxt : "SameAsPhysical";
+        outMeta.paperVisualScale = sqlite3_column_double(stmt, 30);
+        outMeta.paperVisualStrength = sqlite3_column_double(stmt, 31);
+        outMeta.paperVisualContrast = sqlite3_column_double(stmt, 32);
+        outMeta.paperVisualBrightness = sqlite3_column_double(stmt, 33);
+        outMeta.paperVisualRotationDeg = sqlite3_column_double(stmt, 34);
+        outMeta.paperVisualOffsetX = sqlite3_column_double(stmt, 35);
+        outMeta.paperVisualOffsetY = sqlite3_column_double(stmt, 36);
+        outMeta.paperVisualInvert = sqlite3_column_int(stmt, 37) != 0;
         if (outMeta.paperGrainScale <= 0.05) outMeta.paperGrainScale = 1.0;
         if (outMeta.paperContrast <= 0.05) outMeta.paperContrast = 1.0;
+        if (outMeta.paperVisualScale <= 0.05) outMeta.paperVisualScale = 1.0;
+        if (outMeta.paperVisualContrast <= 0.05) outMeta.paperVisualContrast = 1.0;
+        outMeta.paperVisualStrength = std::clamp(outMeta.paperVisualStrength, 0.0, 0.65);
+        outMeta.paperVisualBrightness = std::clamp(outMeta.paperVisualBrightness, -0.5, 0.5);
         ok = true;
     }
     sqlite3_finalize(stmt);

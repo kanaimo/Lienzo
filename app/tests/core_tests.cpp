@@ -1958,6 +1958,678 @@ int main() {
         std::cout << "[OK] Plan C: color/RGBA16F, 10 modos de capa, superficies avanzadas, perfiles de material y Rolling continuo" << std::endl;
     }
 
+    // 21. Complemento Plan C: soporte global, bloqueo tras trazo, separacion visual/fisica,
+    //     4 modos de interaccion, importacion RGB + RAM compartida, grandes coordenadas y benchmark
+    {
+        // 21a. Configuracion al crear, editable vacio, bloqueo tras trazo, capas no desbloquean y persistencia .canvas
+        const std::string compCanvas = (std::filesystem::temp_directory_path() / "plan_c_complement_lock.canvas").string();
+        std::filesystem::remove(compCanvas);
+        std::filesystem::remove(compCanvas + "-wal");
+        std::filesystem::remove(compCanvas + "-shm");
+
+        {
+            CanvasDocument doc;
+            doc.newDocument(512, 512, "Soporte Global Test", ColorRGBA8{248, 245, 238, 255}, PaperSurfaceType::ColdPressWatercolor, 1.15, 0.72);
+            TEST_CHECK(!doc.isPhysicalSupportLocked());
+            TEST_CHECK(doc.paperSurfaceType() == PaperSurfaceType::ColdPressWatercolor);
+            TEST_CHECK(doc.setPaperSurface(PaperSurfaceType::RoughPaper, 1.0, 0.85));
+            TEST_CHECK(doc.paperSurfaceType() == PaperSurfaceType::RoughPaper);
+
+            // Pintar un trazo bloquea el soporte fisico
+            BrushEngine eng;
+            auto presets = BrushEngine::defaultPresets();
+            auto pencil = findPresetById(presets, "pencil_2b");
+            eng.setPreset(pencil);
+            const auto stroke = buildSyntheticStroke(60.0, 128.0, 440.0, 128.0, 40);
+            TEST_CHECK(doc.beginStroke(eng, stroke.front()));
+            for (std::size_t i = 1; i < stroke.size(); ++i) {
+                TEST_CHECK(doc.continueStroke(eng, stroke[i]));
+            }
+            const auto tel = doc.endStroke(eng);
+            TEST_CHECK(tel.dabsEmitted > 0);
+            TEST_CHECK(doc.isPhysicalSupportLocked());
+
+            // Cambios fisicos deben quedar rechazados
+            TEST_CHECK(!doc.setPaperSurface(PaperSurfaceType::FineBristol, 1.0, 0.5));
+            TEST_CHECK(!doc.setPaperCalibration(1.5, 0.4, 1.2, 0.1));
+            TEST_CHECK(doc.paperSurfaceType() == PaperSurfaceType::RoughPaper);
+
+            // Crear o duplicar capas NO desbloquea el soporte
+            const auto extraId = doc.addLayer("Capa Extra");
+            TEST_CHECK(extraId != 0);
+            TEST_CHECK(doc.isPhysicalSupportLocked());
+            TEST_CHECK(doc.duplicateActiveLayer() != 0);
+            TEST_CHECK(doc.isPhysicalSupportLocked());
+
+            // 21b. Separacion textura visual vs fisica (modificar visual no altera la capa de trazos)
+            doc.selectLayer(doc.layers()[1].node.id); // Capa con trazo
+            const auto* strokeLayer = doc.activeLayer();
+            TEST_CHECK(strokeLayer && strokeLayer->surface);
+            const std::uint64_t strokeHashBefore = strokeLayer->surface->computeContentHash();
+            const auto flatBefore = doc.renderFlattenedRGBA();
+
+            doc.setVisualPaperSurface("LinenCanvas");
+            doc.setVisualPaperCalibration(1.3, 0.35, 1.35, 0.05);
+            doc.setVisualPaperEnabled(true);
+            TEST_CHECK(strokeLayer->surface->computeContentHash() == strokeHashBefore);
+            const auto flatVisualChanged = doc.renderFlattenedRGBA();
+            TEST_CHECK(flatVisualChanged != flatBefore);
+
+            doc.setVisualPaperEnabled(false);
+            const auto flatVisualOff = doc.renderFlattenedRGBA();
+            TEST_CHECK(flatVisualOff != flatVisualChanged);
+            TEST_CHECK(strokeLayer->surface->computeContentHash() == strokeHashBefore);
+
+            TEST_CHECK(doc.saveAsAtomic(compCanvas));
+        }
+
+        {
+            CanvasDocument reopened;
+            TEST_CHECK(reopened.openCanvasFile(compCanvas));
+            TEST_CHECK(reopened.isPhysicalSupportLocked());
+            TEST_CHECK(reopened.paperSurfaceType() == PaperSurfaceType::RoughPaper);
+            TEST_CHECK(!reopened.paperVisualEnabled());
+            TEST_CHECK(reopened.paperVisualSurfaceKey() == "LinenCanvas");
+            TEST_CHECK(!reopened.setPaperSurface(PaperSurfaceType::None, 1.0, 0.0));
+        }
+        std::filesystem::remove(compCanvas);
+        std::filesystem::remove(compCanvas + "-wal");
+        std::filesystem::remove(compCanvas + "-shm");
+
+        // 21c. 4 modos de interaccion + comportamiento objetivo (Tinta, Grafito, Tiza, Pincel suave)
+        {
+            SurfaceSystem ss;
+            SurfaceParams smoothP{};
+            smoothP.type = PaperSurfaceType::None;
+            SurfaceParams roughP{};
+            roughP.type = PaperSurfaceType::RoughPaper;
+            roughP.strength = 0.90;
+            roughP.roughness = 0.92;
+            roughP.porosity = 0.85;
+            roughP.absorption = 0.88;
+
+            const auto presets = BrushEngine::defaultPresets();
+
+            auto measureLine = [&](BrushPreset p, const SurfaceParams& sp) {
+                TiledLayerSurface surf(2, 1);
+                BrushEngine eng;
+                p.pressureToSize.enabled = false;
+                p.pressureToOpacity.enabled = false;
+                p.pressureToFlow.enabled = false;
+                p.seed = 777;
+                eng.setPreset(p);
+                eng.setPaperSurfaceParams(&ss, sp);
+
+                NormalizedInputSample s0{}; s0.docX = 160.0; s0.docY = 128.0; s0.pressure = 0.65;
+                NormalizedInputSample s1{}; s1.docX = 352.0; s1.docY = 128.0; s1.pressure = 0.65;
+                eng.beginStroke(surf, s0);
+                eng.continueStroke(surf, s1);
+                eng.endStroke(surf, 1);
+
+                struct Stats {
+                    double centerMean = 0.0;
+                    double edgeMean = 0.0;
+                    int holes = 0;
+                    int centerMin = 255;
+                } st{};
+
+                int cCount = 0;
+                int eCount = 0;
+                const int halfR = std::max(2, static_cast<int>(p.baseSizePx * 0.45));
+                for (int x = 180; x <= 332; ++x) {
+                    const int tc = x / kTileSize;
+                    const int lx = x % kTileSize;
+                    const std::uint8_t* t = surf.tilePixels(tc, 0);
+                    if (!t) continue;
+                    const int ca = t[(128 * kTileSize + lx) * 4 + 3];
+                    st.centerMean += ca;
+                    st.centerMin = std::min(st.centerMin, ca);
+                    if (ca < 220) ++st.holes;
+                    ++cCount;
+
+                    const int ey = 128 + halfR;
+                    if (ey < kTileSize) {
+                        st.edgeMean += t[(ey * kTileSize + lx) * 4 + 3];
+                        ++eCount;
+                    }
+                }
+                if (cCount > 0) st.centerMean /= cCount;
+                if (eCount > 0) st.edgeMean /= eCount;
+                return st;
+            };
+
+            // Aerografo digital suave ignora el soporte
+            auto airbrush = findPresetById(presets, "airbrush_soft");
+            airbrush.baseSizePx = 28.0;
+            {
+                BrushEngine chk;
+                chk.setPreset(airbrush);
+                TEST_CHECK(chk.resolveInteractionMode() == SurfaceInteractionMode::Ignore);
+            }
+            const auto abSmooth = measureLine(airbrush, smoothP);
+            const auto abRough = measureLine(airbrush, roughP);
+            TEST_CHECK(std::abs(abSmooth.centerMean - abRough.centerMean) < 0.01);
+            TEST_CHECK(std::abs(abSmooth.edgeMean - abRough.edgeMean) < 0.01);
+
+            // Tinta (EdgesOnly): nucleo limpio sin huecos de tiza, bordes sensibles a absorcion
+            auto ink = findPresetById(presets, "inking_gpen");
+            ink.baseSizePx = 24.0;
+            {
+                BrushEngine chk;
+                chk.setPreset(ink);
+                TEST_CHECK(chk.resolveInteractionMode() == SurfaceInteractionMode::EdgesOnly);
+            }
+            const auto inkRough = measureLine(ink, roughP);
+            TEST_CHECK(inkRough.centerMin >= 245);
+            TEST_CHECK(inkRough.holes == 0);
+
+            // Comparacion directa de los 4 modos sobre el mismo pincel base (Tiza Pastel)
+            BrushPreset baseChalk = findPresetById(presets, "chalk_pastel");
+            baseChalk.baseSizePx = 28.0;
+            baseChalk.opacity = 0.90;
+            baseChalk.flow = 0.55;
+            baseChalk.surfaceConfig.supportInfluence = 1.0;
+
+            auto mIgnore = baseChalk; mIgnore.surfaceConfig.interactionMode = SurfaceInteractionMode::Ignore;
+            auto mEdges = baseChalk; mEdges.surfaceConfig.interactionMode = SurfaceInteractionMode::EdgesOnly;
+            auto mDep = baseChalk; mDep.surfaceConfig.interactionMode = SurfaceInteractionMode::DepositionOnly;
+            auto mBoth = baseChalk; mBoth.surfaceConfig.interactionMode = SurfaceInteractionMode::EdgesAndDeposition;
+
+            const auto sIgnore = measureLine(mIgnore, roughP);
+            const auto sEdges = measureLine(mEdges, roughP);
+            const auto sDep = measureLine(mDep, roughP);
+            const auto sBoth = measureLine(mBoth, roughP);
+
+            TEST_CHECK(sEdges.centerMean > sDep.centerMean + 2.0);
+            TEST_CHECK(std::abs(sIgnore.edgeMean - sEdges.edgeMean) > 0.5 || std::abs(sIgnore.centerMean - sBoth.centerMean) > 3.0);
+            TEST_CHECK(sBoth.centerMean < sIgnore.centerMean);
+            TEST_CHECK(sDep.centerMean < sIgnore.centerMean);
+
+            // Influencia configurable (0.25 vs 1.25)
+            auto mLowInf = mBoth; mLowInf.surfaceConfig.supportInfluence = 0.25;
+            auto mHighInf = mBoth; mHighInf.surfaceConfig.supportInfluence = 1.25;
+            const auto sLow = measureLine(mLowInf, roughP);
+            const auto sHigh = measureLine(mHighInf, roughP);
+            TEST_CHECK(sLow.centerMean > sHigh.centerMean);
+
+            // Grafito liso vs rugoso (Complemento Plan C §10)
+            auto pencil = findPresetById(presets, "pencil_2b");
+            pencil.baseSizePx = 22.0;
+            const auto penSmooth = measureLine(pencil, smoothP);
+            const auto penRough = measureLine(pencil, roughP);
+            TEST_CHECK(penRough.centerMean < penSmooth.centerMean);
+
+            std::cout << "[OK] Complemento Plan C Modos (alpha centro/borde): "
+                      << "Ignore=" << sIgnore.centerMean << "/" << sIgnore.edgeMean
+                      << " | EdgesOnly=" << sEdges.centerMean << "/" << sEdges.edgeMean
+                      << " | DepositionOnly=" << sDep.centerMean << "/" << sDep.edgeMean
+                      << " | Edges+Dep=" << sBoth.centerMean << "/" << sBoth.edgeMean
+                      << " | InkMin=" << inkRough.centerMin
+                      << " | PencilLiso/Rugoso=" << penSmooth.centerMean << "/" << penRough.centerMean
+                      << std::endl;
+        }
+
+        // 21d. Importacion de imagen RGB no-tileable -> aviso de aproximacion, seamless y RAM compartida
+        {
+            const int w = 64, h = 64;
+            std::vector<std::uint8_t> rgbImg(static_cast<std::size_t>(w * h * 4), 255);
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    const std::size_t idx = static_cast<std::size_t>((y * w + x) * 4);
+                    // Gradiente cromatico fuerte no-tileable (borde x=0 muy distinto a x=63)
+                    rgbImg[idx + 0] = static_cast<std::uint8_t>(20 + x * 3);
+                    rgbImg[idx + 1] = static_cast<std::uint8_t>(60 + y * 2);
+                    rgbImg[idx + 2] = static_cast<std::uint8_t>(200 - x * 2);
+                    rgbImg[idx + 3] = 255;
+                }
+            }
+            const auto pngBytes = ImageExchange::encodeRgbaToPng(rgbImg.data(), w, h);
+            TEST_CHECK(!pngBytes.empty());
+
+            CanvasDocument docA, docB;
+            docA.newDocument(256, 256, "SharedA");
+            docB.newDocument(256, 256, "SharedB");
+
+            bool approxA = false, approxB = false;
+            TEST_CHECK(ImageExchange::importSurfaceFromPngBytes(pngBytes.data(), pngBytes.size(), docA, "CustomRGB", true, approxA));
+            TEST_CHECK(approxA);
+            TEST_CHECK(docA.isCustomSurfaceApproximatedFromRgb());
+
+            TEST_CHECK(ImageExchange::importSurfaceFromPngBytes(pngBytes.data(), pngBytes.size(), docB, "CustomRGB", true, approxB));
+            TEST_CHECK(docA.surfaceSystem().customPyramidUseCount() >= 2);
+
+            // Sin saltos bruscos en el limite periodico de la textura sintetizada seamless
+            SurfaceParams cp{};
+            cp.type = PaperSurfaceType::CustomTexture;
+            cp.scale = 1.0;
+            const float hEdgeL = docA.surfaceSystem().sampleHeight(cp, 63.0, 32.0, 1.0, 1.0);
+            const float hEdgeR = docA.surfaceSystem().sampleHeight(cp, 64.0, 32.0, 1.0, 1.0);
+            TEST_CHECK(std::abs(hEdgeL - hEdgeR) < 0.08f);
+        }
+
+        // 21e. Continuidad espacial entre tiles y a grandes coordenadas (canvas infinito)
+        {
+            SurfaceSystem ss;
+            SurfaceParams sp{};
+            sp.type = PaperSurfaceType::RoughPaper;
+            sp.scale = 1.0;
+            sp.strength = 0.85;
+
+            // Equivalencia periodica exacta incluso a +/- 10 millones de pixeles (sin overflow int32)
+            const double bigOffset = 256.0 * 40000.0; // 10,240,000 px
+            const float hOrigin = ss.sampleCalibratedHeight(sp, 37.25, 91.75);
+            const float hHugePos = ss.sampleCalibratedHeight(sp, 37.25 + bigOffset, 91.75 + bigOffset);
+            const float hHugeNeg = ss.sampleCalibratedHeight(sp, 37.25 - bigOffset, 91.75 - bigOffset);
+            TEST_CHECK(std::abs(hOrigin - hHugePos) < 1e-4f);
+            TEST_CHECK(std::abs(hOrigin - hHugeNeg) < 1e-4f);
+
+            // Continuidad en el limite de tile x=255 -> 256
+            const float hTileL = ss.sampleCalibratedHeight(sp, 255.9, 128.0);
+            const float hTileR = ss.sampleCalibratedHeight(sp, 256.1, 128.0);
+            TEST_CHECK(std::abs(hTileL - hTileR) < 0.05f);
+        }
+
+        // 21f. Benchmark de rendimiento comparativo: Ignore vs EdgesAndDeposition vs CustomTexture
+        {
+            SurfaceSystem ss;
+            std::vector<float> custom(128 * 128, 0.5f);
+            for (int y = 0; y < 128; ++y) {
+                for (int x = 0; x < 128; ++x) {
+                    custom[static_cast<std::size_t>(y * 128 + x)] = 0.35f + 0.55f * (0.5f + 0.5f * std::sin(x * 0.25f) * std::cos(y * 0.25f));
+                }
+            }
+            TEST_CHECK(ss.setCustomTexture(128, 128, custom, "Bench128", true));
+
+            const auto stroke = buildSyntheticStroke(100.0, 200.0, 920.0, 520.0, 120);
+            const auto runBench = [&](SurfaceInteractionMode mode, PaperSurfaceType pt) -> double {
+                TiledLayerSurface surf(4, 3);
+                BrushEngine eng;
+                BrushPreset p = findPresetById(BrushEngine::defaultPresets(), "chalk_pastel");
+                p.baseSizePx = 36.0;
+                p.surfaceConfig.interactionMode = mode;
+                eng.setPreset(p);
+                SurfaceParams sp{};
+                sp.type = pt;
+                sp.strength = 0.85;
+                eng.setPaperSurfaceParams(&ss, sp);
+
+                const auto t0 = std::chrono::steady_clock::now();
+                eng.beginStroke(surf, stroke.front());
+                for (std::size_t i = 1; i < stroke.size(); ++i) {
+                    eng.continueStroke(surf, stroke[i]);
+                }
+                eng.endStroke(surf, 1);
+                return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            };
+
+            const double msIgnore = runBench(SurfaceInteractionMode::Ignore, PaperSurfaceType::RoughPaper);
+            const double msInteract = runBench(SurfaceInteractionMode::EdgesAndDeposition, PaperSurfaceType::RoughPaper);
+            const double msCustom = runBench(SurfaceInteractionMode::EdgesAndDeposition, PaperSurfaceType::CustomTexture);
+            TEST_CHECK(msIgnore < 250.0 && msInteract < 250.0 && msCustom < 250.0);
+            std::cout << "[OK] Complemento Plan C Bench (120 muestras): Ignore=" << msIgnore
+                      << " ms | EdgesAndDeposition=" << msInteract
+                      << " ms | CustomTexture=" << msCustom << " ms" << std::endl;
+        }
+
+        std::cout << "[OK] Complemento Plan C: bloqueo global, separacion visual/fisica, 4 modos, RGB seamless compartido y grandes coordenadas" << std::endl;
+    }
+
+    // 22. Fidelidad de importación (.tpl / .abr v6+), compuertas de dinámicas, color embebido y Restablecer
+    {
+        auto pushBe16 = [](std::vector<std::uint8_t>& out, std::uint16_t v) {
+            out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        };
+        auto pushBe32 = [](std::vector<std::uint8_t>& out, std::uint32_t v) {
+            out.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        };
+        auto pushBe64Double = [&](std::vector<std::uint8_t>& out, double val) {
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &val, sizeof(bits));
+            pushBe32(out, static_cast<std::uint32_t>((bits >> 32) & 0xFFFFFFFFULL));
+            pushBe32(out, static_cast<std::uint32_t>(bits & 0xFFFFFFFFULL));
+        };
+        auto pushRaw = [](std::vector<std::uint8_t>& out, const char* s, std::size_t n) {
+            out.insert(out.end(), reinterpret_cast<const std::uint8_t*>(s), reinterpret_cast<const std::uint8_t*>(s) + n);
+        };
+        auto pushUtf16 = [&](std::vector<std::uint8_t>& out, const std::string& s, bool nullTerm = false) {
+            pushBe32(out, static_cast<std::uint32_t>(s.size() + (nullTerm ? 1 : 0)));
+            for (unsigned char c : s) pushBe16(out, c);
+            if (nullTerm) pushBe16(out, 0);
+        };
+        auto pushKey = [&](std::vector<std::uint8_t>& out, const std::string& k) {
+            if (k.size() == 4) {
+                pushBe32(out, 0);
+                pushRaw(out, k.data(), 4);
+            } else {
+                pushBe32(out, static_cast<std::uint32_t>(k.size()));
+                pushRaw(out, k.data(), k.size());
+            }
+        };
+        auto buildGrayPatternPayload = [&](const std::string& patName, const std::string& patUuid, std::uint8_t val) {
+            std::vector<std::uint8_t> patPayload;
+            pushBe32(patPayload, 1); // version
+            pushBe32(patPayload, 1); // grayscale
+            pushBe16(patPayload, 4); // h
+            pushBe16(patPayload, 4); // w
+            pushUtf16(patPayload, patName, true);
+            patPayload.push_back(static_cast<std::uint8_t>(patUuid.size()));
+            pushRaw(patPayload, patUuid.data(), patUuid.size());
+            pushBe32(patPayload, 3); // vma version
+            std::vector<std::uint8_t> chanData;
+            pushBe32(chanData, 8);
+            pushBe32(chanData, 0); pushBe32(chanData, 0); pushBe32(chanData, 4); pushBe32(chanData, 4);
+            pushBe16(chanData, 8);
+            chanData.push_back(0);
+            chanData.insert(chanData.end(), 16, val);
+            const std::uint32_t vmaLen = static_cast<std::uint32_t>(16 + 4 + 4 + chanData.size());
+            pushBe32(patPayload, vmaLen);
+            pushBe32(patPayload, 0); pushBe32(patPayload, 0); pushBe32(patPayload, 4); pushBe32(patPayload, 4);
+            pushBe32(patPayload, 1);
+            pushBe32(patPayload, 1);
+            pushBe32(patPayload, static_cast<std::uint32_t>(chanData.size()));
+            patPayload.insert(patPayload.end(), chanData.begin(), chanData.end());
+            return patPayload;
+        };
+
+        // 22a. .TPL sintético con opacidad/flujo, FrgC RGB/HSBC, dureza 0%, tamaño 420px, espaciado 1%,
+        //      direction bVTy=7, TxtC=true + profundidad sin doble atenuación, y compuertas apagadas
+        {
+            std::vector<std::uint8_t> tpbd;
+            {
+                std::vector<std::uint8_t> item;
+                const std::string tipUuid = "aaaa1111-1111-1111-1111-111111111111";
+                item.push_back(static_cast<std::uint8_t>(tipUuid.size()));
+                pushRaw(item, tipUuid.data(), tipUuid.size());
+                item.resize(item.size() + 10, 0);
+                pushBe32(item, 0); pushBe32(item, 0); pushBe32(item, 4); pushBe32(item, 4);
+                pushBe16(item, 8);
+                item.push_back(0);
+                item.insert(item.end(), 16, 210);
+                pushBe32(tpbd, static_cast<std::uint32_t>(item.size()));
+                tpbd.insert(tpbd.end(), item.begin(), item.end());
+                while ((tpbd.size() % 4) != 0) tpbd.push_back(0);
+            }
+
+            const std::string patUuid = "bbbb2222-2222-2222-2222-222222222222";
+            const auto patPayload = buildGrayPatternPayload("PapelFiel", patUuid, 140);
+            std::vector<std::uint8_t> tppa;
+            pushBe32(tppa, static_cast<std::uint32_t>(patPayload.size()));
+            tppa.insert(tppa.end(), patPayload.begin(), patPayload.end());
+
+            auto appendRichTool = [&](std::vector<std::uint8_t>& out,
+                                      const std::string& name,
+                                      bool dynEnabled,
+                                      bool hsbColor) {
+                pushUtf16(out, name, false);
+                pushBe32(out, 16);
+                pushUtf16(out, "", false);
+                pushKey(out, "PbTl");
+                pushBe32(out, 16); // items
+
+                pushKey(out, "Opct"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, dynEnabled ? 68.0 : 80.0);
+                pushKey(out, "flow"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, dynEnabled ? 42.0 : 50.0);
+                pushKey(out, "useTipDynamics"); pushRaw(out, "bool", 4); out.push_back(dynEnabled ? 1 : 0);
+                pushKey(out, "useTransfer"); pushRaw(out, "bool", 4); out.push_back(dynEnabled ? 1 : 0);
+                pushKey(out, "useScatter"); pushRaw(out, "bool", 4); out.push_back(dynEnabled ? 1 : 0);
+                pushKey(out, "useTexture"); pushRaw(out, "bool", 4); out.push_back(dynEnabled ? 1 : 0);
+                pushKey(out, "TxtC"); pushRaw(out, "bool", 4); out.push_back(1);
+                pushKey(out, "textureDepth"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 50.0);
+
+                // FrgC (RGBC or HSBC)
+                pushKey(out, "FrgC"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, hsbColor ? "HSBC" : "RGBC");
+                pushBe32(out, 3);
+                if (hsbColor) {
+                    pushKey(out, "H   "); pushRaw(out, "UntF#Ang", 8); pushBe64Double(out, 0.0);
+                    pushKey(out, "Strt"); pushRaw(out, "doub", 4); pushBe64Double(out, 100.0);
+                    pushKey(out, "Brgh"); pushRaw(out, "doub", 4); pushBe64Double(out, 100.0);
+                } else {
+                    pushKey(out, "Rd  "); pushRaw(out, "doub", 4); pushBe64Double(out, 210.0);
+                    pushKey(out, "Grn "); pushRaw(out, "doub", 4); pushBe64Double(out, 75.0);
+                    pushKey(out, "Bl  "); pushRaw(out, "doub", 4); pushBe64Double(out, 30.0);
+                }
+
+                // Brsh
+                pushKey(out, "Brsh"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "sampledBrush");
+                pushBe32(out, 4);
+                pushKey(out, "Dmtr"); pushRaw(out, "UntF#Pxl", 8); pushBe64Double(out, 420.0);
+                pushKey(out, "Hrdn"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 0.0);
+                pushKey(out, "Spcn"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 1.0);
+                pushKey(out, "sampledData"); pushRaw(out, "TEXT", 4); pushUtf16(out, "aaaa1111-1111-1111-1111-111111111111", true);
+
+                // Txtr
+                pushKey(out, "Txtr"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "Ptrn");
+                pushBe32(out, 2);
+                pushKey(out, "Idnt"); pushRaw(out, "TEXT", 4); pushUtf16(out, patUuid, true);
+                pushKey(out, "Scl "); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 150.0);
+
+                // szVr (bVTy=2, Mnm=0)
+                pushKey(out, "szVr"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "brVr");
+                pushBe32(out, 2);
+                pushKey(out, "bVTy"); pushRaw(out, "long", 4); pushBe32(out, 2);
+                pushKey(out, "Mnm "); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 0.0);
+
+                // angleDynamics (bVTy=7 -> Direction)
+                pushKey(out, "angleDynamics"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "brVr");
+                pushBe32(out, 1);
+                pushKey(out, "bVTy"); pushRaw(out, "long", 4); pushBe32(out, 7);
+
+                // opVr (bVTy=2, Mnm=15)
+                pushKey(out, "opVr"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "brVr");
+                pushBe32(out, 2);
+                pushKey(out, "bVTy"); pushRaw(out, "long", 4); pushBe32(out, 2);
+                pushKey(out, "Mnm "); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 15.0);
+
+                // prVr (bVTy=2, Mnm=30)
+                pushKey(out, "prVr"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "brVr");
+                pushBe32(out, 2);
+                pushKey(out, "bVTy"); pushRaw(out, "long", 4); pushBe32(out, 2);
+                pushKey(out, "Mnm "); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 30.0);
+
+                // scatterDynamics
+                pushKey(out, "scatterDynamics"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "brVr");
+                pushBe32(out, 1);
+                pushKey(out, "jitter"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 85.0);
+            };
+
+            std::vector<std::uint8_t> tptp;
+            pushBe32(tptp, 2);
+            appendRichTool(tptp, "FielActivo", true, false);
+            appendRichTool(tptp, "FielApagado", false, true);
+
+            std::vector<std::uint8_t> tplBytes;
+            pushRaw(tplBytes, "8BTP", 4);
+            pushBe32(tplBytes, 3);
+            pushBe32(tplBytes, 3);
+            pushRaw(tplBytes, "8BIMtpbd", 8); pushBe32(tplBytes, static_cast<std::uint32_t>(tpbd.size())); tplBytes.insert(tplBytes.end(), tpbd.begin(), tpbd.end());
+            pushRaw(tplBytes, "8BIMtppa", 8); pushBe32(tplBytes, static_cast<std::uint32_t>(tppa.size())); tplBytes.insert(tplBytes.end(), tppa.begin(), tppa.end());
+            pushRaw(tplBytes, "8BIMtptp", 8); pushBe32(tplBytes, static_cast<std::uint32_t>(tptp.size())); tplBytes.insert(tplBytes.end(), tptp.begin(), tptp.end());
+
+            const BrushImportBatch batch = BrushImporter::importTplBytes(tplBytes, "PackFiel");
+            TEST_CHECK(batch.success && batch.presets.size() == 2);
+
+            BrushPreset pAct = batch.presets[0];
+            TEST_CHECK(pAct.name == "FielActivo");
+            TEST_CHECK(std::abs(pAct.baseSizePx - 420.0) < 1e-4);
+            TEST_CHECK(std::abs(pAct.opacity - 0.68) < 1e-4);
+            TEST_CHECK(std::abs(pAct.flow - 0.42) < 1e-4);
+            TEST_CHECK(std::abs(pAct.hardness - 0.0) < 1e-4);
+            TEST_CHECK(std::abs(pAct.spacingRatio - 0.01) < 1e-4);
+            TEST_CHECK(pAct.hasPresetColor);
+            TEST_CHECK(pAct.color.r == 210 && pAct.color.g == 75 && pAct.color.b == 30);
+            TEST_CHECK(pAct.followStrokeDirection);
+            TEST_CHECK(pAct.pressureToSize.enabled && std::abs(pAct.pressureToSize.minOut - 0.0) < 1e-4);
+            TEST_CHECK(pAct.pressureToOpacity.enabled && std::abs(pAct.pressureToOpacity.minOut - 0.15) < 1e-4);
+            TEST_CHECK(pAct.pressureToFlow.enabled && std::abs(pAct.pressureToFlow.minOut - 0.30) < 1e-4);
+            TEST_CHECK(std::abs(pAct.scatterRatio - 0.85) < 1e-4);
+            TEST_CHECK(pAct.hasPaperGrain);
+            TEST_CHECK(pAct.grainMode == GrainMode::Rolling);
+            TEST_CHECK(std::abs(pAct.tipGrainStrength - 1.0) < 1e-4);
+            TEST_CHECK(std::abs(pAct.textureDepth - 0.50) < 1e-4);
+            TEST_CHECK(std::abs(pAct.tipGrainScale - 1.50) < 1e-4);
+            TEST_CHECK(pAct.customGrainWidth == 4 && pAct.customGrainHeight == 4);
+
+            // 22c. Verificar Restablecer (restoreBrushDefaults) sobre pincel importado
+            pAct.baseSizePx = 12.0;
+            pAct.opacity = 0.20;
+            pAct.flow = 0.99;
+            pAct.hardness = 0.95;
+            pAct.spacingRatio = 0.55;
+            pAct.followStrokeDirection = false;
+            pAct.grainMode = GrainMode::Texturized;
+            pAct.softTexturing = false;
+            pAct.textureDepth = 0.10;
+            pAct.dualBrushEnabled = true;
+            pAct.pressureToOpacity.enabled = false;
+            pAct.hasPresetColor = false;
+            pAct.color = ColorRGBA8{0, 0, 0, 255};
+            TEST_CHECK(restoreBrushDefaults(pAct));
+            TEST_CHECK(pAct.name == "FielActivo");
+            TEST_CHECK(std::abs(pAct.baseSizePx - 420.0) < 1e-4);
+            TEST_CHECK(std::abs(pAct.opacity - 0.68) < 1e-4);
+            TEST_CHECK(std::abs(pAct.flow - 0.42) < 1e-4);
+            TEST_CHECK(std::abs(pAct.hardness - 0.0) < 1e-4);
+            TEST_CHECK(std::abs(pAct.spacingRatio - 0.01) < 1e-4);
+            TEST_CHECK(pAct.followStrokeDirection);
+            TEST_CHECK(pAct.grainMode == GrainMode::Rolling);
+            TEST_CHECK(pAct.softTexturing);
+            TEST_CHECK(std::abs(pAct.textureDepth - 0.50) < 1e-4);
+            TEST_CHECK(!pAct.dualBrushEnabled);
+            TEST_CHECK(pAct.pressureToOpacity.enabled);
+            TEST_CHECK(pAct.hasPresetColor && pAct.color.r == 210 && pAct.color.g == 75 && pAct.color.b == 30);
+            TEST_CHECK(pAct.customTipWidth == 4 && pAct.customGrainWidth == 4);
+
+            const BrushPreset& pOff = batch.presets[1];
+            TEST_CHECK(pOff.name == "FielApagado");
+            TEST_CHECK(std::abs(pOff.opacity - 0.80) < 1e-4);
+            TEST_CHECK(std::abs(pOff.flow - 0.50) < 1e-4);
+            TEST_CHECK(pOff.hasPresetColor && pOff.color.r == 255 && pOff.color.g == 0 && pOff.color.b == 0);
+            TEST_CHECK(!pOff.followStrokeDirection);
+            TEST_CHECK(!pOff.pressureToSize.enabled);
+            TEST_CHECK(!pOff.pressureToOpacity.enabled);
+            TEST_CHECK(!pOff.pressureToFlow.enabled);
+            TEST_CHECK(std::abs(pOff.scatterRatio - 0.0) < 1e-4);
+            TEST_CHECK(!pOff.hasPaperGrain);
+            TEST_CHECK(std::abs(pOff.tipGrainStrength - 0.0) < 1e-4);
+        }
+
+        // 22b. .ABR v6+ con 8BIMpatt + 8BIMdesc (sin grano falso cuando useTexture=false)
+        {
+            const std::string abrPatUuid = "cccc3333-3333-3333-3333-333333333333";
+            const auto patPayload = buildGrayPatternPayload("AbrPat", abrPatUuid, 120);
+            std::vector<std::uint8_t> pattBlock;
+            pushBe32(pattBlock, static_cast<std::uint32_t>(patPayload.size()));
+            pattBlock.insert(pattBlock.end(), patPayload.begin(), patPayload.end());
+
+            std::vector<std::uint8_t> descBlock;
+            pushBe32(descBlock, 16); // version
+            pushUtf16(descBlock, "", false);
+            pushKey(descBlock, "null");
+            pushBe32(descBlock, 1); // 1 key ("Brsh")
+            pushKey(descBlock, "Brsh");
+            pushRaw(descBlock, "VlLs", 4);
+            pushBe32(descBlock, 2); // 2 presets
+
+            auto appendAbrPreset = [&](const std::string& nm, bool textured) {
+                pushRaw(descBlock, "Objc", 4);
+                pushUtf16(descBlock, "", false);
+                pushKey(descBlock, "brushPreset");
+                pushBe32(descBlock, textured ? 13 : 3);
+
+                pushKey(descBlock, "Nm  "); pushRaw(descBlock, "TEXT", 4); pushUtf16(descBlock, nm, true);
+                pushKey(descBlock, "Brsh"); pushRaw(descBlock, "Objc", 4);
+                pushUtf16(descBlock, "", false); pushKey(descBlock, "computedBrush");
+                pushBe32(descBlock, 3);
+                pushKey(descBlock, "Dmtr"); pushRaw(descBlock, "UntF#Pxl", 8); pushBe64Double(descBlock, textured ? 64.0 : 20.0);
+                pushKey(descBlock, "Hrdn"); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 25.0);
+                pushKey(descBlock, "Spcn"); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 10.0);
+
+                if (textured) {
+                    pushKey(descBlock, "Opct"); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 72.0);
+                    pushKey(descBlock, "flow"); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 55.0);
+                    pushKey(descBlock, "useTipDynamics"); pushRaw(descBlock, "bool", 4); descBlock.push_back(1);
+                    pushKey(descBlock, "useTransfer"); pushRaw(descBlock, "bool", 4); descBlock.push_back(1);
+                    pushKey(descBlock, "useTexture"); pushRaw(descBlock, "bool", 4); descBlock.push_back(1);
+                    pushKey(descBlock, "TxtC"); pushRaw(descBlock, "bool", 4); descBlock.push_back(1);
+                    pushKey(descBlock, "textureDepth"); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 60.0);
+
+                    pushKey(descBlock, "Txtr"); pushRaw(descBlock, "Objc", 4);
+                    pushUtf16(descBlock, "", false); pushKey(descBlock, "Ptrn");
+                    pushBe32(descBlock, 1);
+                    pushKey(descBlock, "Idnt"); pushRaw(descBlock, "TEXT", 4); pushUtf16(descBlock, abrPatUuid, true);
+
+                    pushKey(descBlock, "angleDynamics"); pushRaw(descBlock, "Objc", 4);
+                    pushUtf16(descBlock, "", false); pushKey(descBlock, "brVr");
+                    pushBe32(descBlock, 1);
+                    pushKey(descBlock, "bVTy"); pushRaw(descBlock, "long", 4); pushBe32(descBlock, 7);
+
+                    pushKey(descBlock, "opVr"); pushRaw(descBlock, "Objc", 4);
+                    pushUtf16(descBlock, "", false); pushKey(descBlock, "brVr");
+                    pushBe32(descBlock, 2);
+                    pushKey(descBlock, "bVTy"); pushRaw(descBlock, "long", 4); pushBe32(descBlock, 2);
+                    pushKey(descBlock, "Mnm "); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 20.0);
+
+                    pushKey(descBlock, "prVr"); pushRaw(descBlock, "Objc", 4);
+                    pushUtf16(descBlock, "", false); pushKey(descBlock, "brVr");
+                    pushBe32(descBlock, 2);
+                    pushKey(descBlock, "bVTy"); pushRaw(descBlock, "long", 4); pushBe32(descBlock, 2);
+                    pushKey(descBlock, "Mnm "); pushRaw(descBlock, "UntF#Prc", 8); pushBe64Double(descBlock, 35.0);
+                } else {
+                    pushKey(descBlock, "useTexture"); pushRaw(descBlock, "bool", 4); descBlock.push_back(0);
+                }
+            };
+
+            appendAbrPreset("AbrTexturizado", true);
+            appendAbrPreset("AbrLimpio", false);
+
+            std::vector<std::uint8_t> abrBytes;
+            pushBe16(abrBytes, 6);
+            pushBe16(abrBytes, 2);
+            auto push8bim = [&](const char tag[4], const std::vector<std::uint8_t>& block) {
+                pushRaw(abrBytes, "8BIM", 4);
+                pushRaw(abrBytes, tag, 4);
+                pushBe32(abrBytes, static_cast<std::uint32_t>(block.size()));
+                abrBytes.insert(abrBytes.end(), block.begin(), block.end());
+                while ((abrBytes.size() % 4) != 0) abrBytes.push_back(0);
+            };
+            push8bim("patt", pattBlock);
+            push8bim("desc", descBlock);
+
+            const BrushImportBatch abrBatch = BrushImporter::importAbrBytes(abrBytes, "AbrV6Fiel");
+            TEST_CHECK(abrBatch.success && abrBatch.presets.size() == 2);
+            const BrushPreset& a0 = abrBatch.presets[0];
+            TEST_CHECK(a0.name == "AbrTexturizado");
+            TEST_CHECK(std::abs(a0.opacity - 0.72) < 1e-4);
+            TEST_CHECK(std::abs(a0.flow - 0.55) < 1e-4);
+            TEST_CHECK(a0.followStrokeDirection);
+            TEST_CHECK(a0.pressureToOpacity.enabled && std::abs(a0.pressureToOpacity.minOut - 0.20) < 1e-4);
+            TEST_CHECK(a0.pressureToFlow.enabled && std::abs(a0.pressureToFlow.minOut - 0.35) < 1e-4);
+            TEST_CHECK(a0.hasPaperGrain && a0.grainMode == GrainMode::Rolling);
+            TEST_CHECK(std::abs(a0.tipGrainStrength - 1.0) < 1e-4 && std::abs(a0.textureDepth - 0.60) < 1e-4);
+            TEST_CHECK(a0.customGrainWidth == 4 && a0.customGrainHeight == 4);
+
+            const BrushPreset& a1 = abrBatch.presets[1];
+            TEST_CHECK(a1.name == "AbrLimpio");
+            TEST_CHECK(std::abs(a1.opacity - 1.0) < 1e-4);
+            TEST_CHECK(std::abs(a1.flow - 1.0) < 1e-4);
+            TEST_CHECK(!a1.hasPaperGrain);
+            TEST_CHECK(std::abs(a1.tipGrainStrength - 0.0) < 1e-4);
+        }
+
+        std::cout << "[OK] Fidelidad de importacion (.tpl/.abr v6+), dinamicas, color embebido y Restablecer verificados" << std::endl;
+    }
+
     std::cout << "=== Todas las pruebas del nucleo aprobadas ===" << std::endl;
     return 0;
 }

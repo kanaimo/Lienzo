@@ -42,6 +42,18 @@ struct DocumentMetadata {
     int customSurfaceWidth = 0;
     int customSurfaceHeight = 0;
     std::string customSurfaceName;
+    bool supportPhysicalLocked = false;
+    bool customSurfaceApproximatedFromRgb = false;
+    bool paperVisualEnabled = true;
+    std::string paperVisualSurface = "SameAsPhysical";
+    double paperVisualScale = 1.0;
+    double paperVisualStrength = 0.08;
+    double paperVisualContrast = 1.0;
+    double paperVisualBrightness = 0.0;
+    double paperVisualRotationDeg = 0.0;
+    double paperVisualOffsetX = 0.0;
+    double paperVisualOffsetY = 0.0;
+    bool paperVisualInvert = false;
 };
 
 struct LayerNode {

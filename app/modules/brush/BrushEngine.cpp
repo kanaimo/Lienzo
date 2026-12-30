@@ -261,7 +261,10 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.aspectRatio = 1.0;
         p.tipKind = TipKind::ProceduralCircle;
         p.hasPaperGrain = false;
-        p.canvasAbsorption = 0.18;
+        p.canvasAbsorption = 0.22;
+        p.surfaceConfig.materialId = "ink";
+        p.surfaceConfig.interactionMode = SurfaceInteractionMode::EdgesOnly;
+        p.surfaceConfig.supportInfluence = 0.65;
         p.pressureToSize = {true, 0.0, 1.0, 1.40, 0.10, 1.0, false};
         p.pressureToOpacity = {false, 0.0, 1.0, 1.0, 1.0, 1.0, false};
         p.pressureToFlow = {false, 0.0, 1.0, 1.0, 1.0, 1.0, false};
@@ -417,13 +420,16 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.followStrokeDirection = false;
         p.tipKind = TipKind::ProceduralEllipse;
         p.hasPaperGrain = false;
-        p.canvasAbsorption = 0.22;
+        p.canvasAbsorption = 0.24;
+        p.surfaceConfig.materialId = "ink";
+        p.surfaceConfig.interactionMode = SurfaceInteractionMode::EdgesOnly;
+        p.surfaceConfig.supportInfluence = 0.60;
         p.pressureToSize = {true, 0.0, 1.0, 1.15, 0.35, 1.0, false};
         p.color = {24, 28, 36, 255};
         presets.push_back(p);
     }
 
-    // 7. Aerógrafo Suave (LUT radial ultra limpio, acumulación gradual)
+    // 7. Aerógrafo Suave (LUT radial ultra limpio, ignora el soporte del papel por defecto)
     {
         BrushPreset p{};
         p.id = "airbrush_soft";
@@ -438,7 +444,10 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.aspectRatio = 1.0;
         p.tipKind = TipKind::ProceduralCircle;
         p.hasPaperGrain = false;
-        p.canvasAbsorption = 0.32;
+        p.canvasAbsorption = 0.0;
+        p.surfaceConfig.documentSupport = DocumentSupportMode::IgnoreDocument;
+        p.surfaceConfig.interactionMode = SurfaceInteractionMode::Ignore;
+        p.surfaceConfig.supportInfluence = 0.0;
         p.wetDilution = 0.20;
         p.pressureToSize = {true, 0.0, 1.0, 1.0, 0.55, 1.0, false};
         p.pressureToOpacity = {false, 0.0, 1.0, 1.0, 1.0, 1.0, false};
@@ -447,7 +456,7 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         presets.push_back(p);
     }
 
-    // 8. Pincel Óleo / Mezcla (cerdas + arrastre suave + absorción húmeda del papel)
+    // 8. Pincel Óleo / Mezcla (cerdas + arrastre suave + deposición modulada por soporte)
     {
         BrushPreset p{};
         p.id = "smudge_blend";
@@ -465,6 +474,9 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.tipKind = TipKind::BitmapBristle;
         p.hasPaperGrain = true;
         p.canvasAbsorption = 0.78;
+        p.surfaceConfig.materialId = "bristle";
+        p.surfaceConfig.interactionMode = SurfaceInteractionMode::DepositionOnly;
+        p.surfaceConfig.supportInfluence = 0.72;
         p.grainScale = 0.80;
         p.grainStrength = 0.30;
         p.tipGrainStrength = 0.15;
@@ -571,6 +583,7 @@ PresetCompatibilityReport BrushEngine::buildCompatibilityReport(
         pushEntry("tipKind", ParamStatus::Exact, toString(preset.tipKind), "Ejecutado por NativeRasterV3");
         pushEntry("aspectRatio", ParamStatus::Exact, std::to_string(preset.aspectRatio), "Ejecutado por NativeRasterV3");
         pushEntry("seedDeterminism", ParamStatus::Exact, std::to_string(preset.seed), "RNG determinista por trazo");
+        pushEntry("surfaceInteractionMode", ParamStatus::Exact, toString(preset.surfaceConfig.interactionMode), "Politica de interaccion pincel-soporte");
         if (preset.hasPaperGrain) {
             pushEntry("surfaceTexture", ParamStatus::Exact, toString(preset.surfaceConfig.materialAnchor), "Textura activa");
         }
@@ -763,10 +776,33 @@ MaterialKind BrushEngine::resolveMaterialKind() const noexcept {
     }
 }
 
+SurfaceInteractionMode BrushEngine::resolveInteractionMode() const noexcept {
+    if (m_preset.surfaceConfig.interactionMode == SurfaceInteractionMode::Ignore ||
+        m_preset.surfaceConfig.supportInfluence <= 0.001) {
+        return SurfaceInteractionMode::Ignore;
+    }
+    if (m_preset.surfaceConfig.interactionMode != SurfaceInteractionMode::Auto) {
+        return m_preset.surfaceConfig.interactionMode;
+    }
+    if (m_preset.surfaceConfig.documentSupport == DocumentSupportMode::IgnoreDocument) {
+        return SurfaceInteractionMode::Ignore;
+    }
+    if (resolveMaterialKind() == MaterialKind::Ink) {
+        return SurfaceInteractionMode::EdgesOnly;
+    }
+    if (m_preset.family == BrushFamily::Airbrush && !m_preset.hasPaperGrain) {
+        return SurfaceInteractionMode::Ignore;
+    }
+    return SurfaceInteractionMode::EdgesAndDeposition;
+}
+
 bool BrushEngine::needsMaterialLoadBuffer() const noexcept {
     if (m_preset.isEraser || m_paperType == PaperSurfaceType::None) return false;
-    if (m_preset.surfaceConfig.documentSupport == DocumentSupportMode::IgnoreDocument ||
-        m_preset.surfaceConfig.documentSupport == DocumentSupportMode::FollowDocument) {
+    const SurfaceInteractionMode iMode = resolveInteractionMode();
+    if (iMode == SurfaceInteractionMode::Ignore || iMode == SurfaceInteractionMode::EdgesOnly) {
+        return false;
+    }
+    if (m_preset.surfaceConfig.documentSupport == DocumentSupportMode::FollowDocument) {
         return false;
     }
     return materialNeedsLoadChannel(resolveMaterialKind());
@@ -1323,10 +1359,12 @@ float BrushEngine::sampleGrainAtDoc(double docX,
     // Capa 1 (Textura propia del pincel): tiza, crayón, grafito o patrón embebido (.kpp/.abr/.tpl)
     float mask = sampleIntrinsicBrushGrain(texX, texY, rawMask, pressure01, depthJitter01, strengthScale, depthScale);
 
-    // Capa 2 (Textura universal del lienzo): respeta DocumentSupportMode::IgnoreDocument
+    // Capa 2 (Textura universal del lienzo): respeta los 4 modos de interacción explícitos
     const float effOwnStr = clamp01(static_cast<float>(m_preset.tipGrainStrength) * strengthScale);
     const DocumentSupportMode supportMode = m_preset.surfaceConfig.documentSupport;
-    if (supportMode == DocumentSupportMode::IgnoreDocument) {
+    const SurfaceInteractionMode interactionMode = resolveInteractionMode();
+    const double influenceMul = std::clamp(m_preset.surfaceConfig.supportInfluence, 0.0, 1.5);
+    if (interactionMode == SurfaceInteractionMode::Ignore) {
         if (outToothCeiling) {
             if (effOwnStr > 0.005f && (m_preset.customGrainWidth > 0 || effOwnStr > 0.20f)) {
                 *outToothCeiling = sampleIntrinsicBrushGrain(texX, texY, 1.0f, pressure01, depthJitter01, strengthScale, depthScale);
@@ -1344,11 +1382,16 @@ float BrushEngine::sampleGrainAtDoc(double docX,
     double effectiveStrength = 0.0;
 
     if (effectiveType != PaperSurfaceType::None && m_paperSurface != nullptr &&
-        (absorption > 0.005 || useProfile)) {
+        (absorption > 0.005 || useProfile || m_preset.surfaceConfig.interactionMode != SurfaceInteractionMode::Auto)) {
         const double baseFloor = m_preset.hasPaperGrain ? 0.68 : 0.48;
-        const double presetStr = (useProfile && absorption <= 0.005) ? 0.0 : std::max(m_preset.grainStrength, baseFloor);
-        effectiveStrength = clamp01(presetStr * m_paperParams.strength * std::max(useProfile ? 0.55 : 0.0, absorption));
-    } else {
+        const double effAbs = (m_preset.surfaceConfig.interactionMode != SurfaceInteractionMode::Auto)
+            ? std::max(0.55, absorption)
+            : absorption;
+        const double presetStr = (useProfile && effAbs <= 0.005) ? 0.0 : std::max(m_preset.grainStrength, baseFloor);
+        effectiveStrength = clamp01(presetStr * m_paperParams.strength *
+                                    std::max(useProfile ? 0.55 : 0.0, effAbs) * influenceMul);
+    }
+    if (effectiveStrength <= 0.001) {
         if (outToothCeiling) {
             if (effOwnStr > 0.005f && (m_preset.customGrainWidth > 0 || effOwnStr > 0.20f)) {
                 *outToothCeiling = sampleIntrinsicBrushGrain(texX, texY, 1.0f, pressure01, depthJitter01, strengthScale, depthScale);
@@ -1368,8 +1411,34 @@ float BrushEngine::sampleGrainAtDoc(double docX,
         intrinsicCeil = sampleIntrinsicBrushGrain(texX, texY, 1.0f, pressure01, depthJitter01, strengthScale, depthScale);
     }
 
+    auto shapeByInteractionMode = [&](float geometricMask, float intrinsicMask, float candidateMod, float candidateCeil, float candidateLoad) noexcept -> float {
+        float finalMod = candidateMod;
+        float finalCeil = candidateCeil;
+        float finalLoad = candidateLoad;
+        if (interactionMode == SurfaceInteractionMode::EdgesOnly) {
+            // Afecta únicamente los bordes/caída del trazo; el núcleo permanece sólido y limpio.
+            const float edgeW = (geometricMask >= 0.72f) ? 0.0f : clamp01((0.72f - geometricMask) / 0.52f);
+            finalMod = clamp01(intrinsicMask + (candidateMod - intrinsicMask) * edgeW);
+            finalCeil = 1.0f;
+            finalLoad = 0.0f;
+        } else if (interactionMode == SurfaceInteractionMode::DepositionOnly) {
+            // Afecta únicamente la deposición interior del material manteniendo el contorno externo suave.
+            const float depW = clamp01((geometricMask - 0.16f) / 0.44f);
+            finalMod = clamp01(intrinsicMask + (candidateMod - intrinsicMask) * depW);
+            finalCeil = clamp01(1.0f - (1.0f - candidateCeil) * depW);
+            finalLoad = candidateLoad * depW;
+        }
+        if (outToothCeiling) {
+            *outToothCeiling = std::min(intrinsicCeil, finalCeil);
+        }
+        if (outLoadDelta) {
+            *outLoadDelta = finalLoad;
+        }
+        return finalMod;
+    };
+
     // Vía modular Plan C: perfil material-soporte (Graphite, Charcoal, ChalkPastel, Ink, Bristle)
-    if (useProfile && m_paperParams.strength > 0.001 && absorption > 0.005) {
+    if (useProfile && m_paperParams.strength > 0.001 && effectiveStrength > 0.001) {
         const MaterialKind matKind = resolveMaterialKind();
         const IMaterialInteractionModel& model = MaterialInteractionRegistry::modelFor(matKind);
 
@@ -1408,51 +1477,40 @@ float BrushEngine::sampleGrainAtDoc(double docX,
             const float edgeHalo = (mask < 0.45f) ? (1.0f + dil * 0.16f) : (1.0f - dil * 0.08f);
             mod = clamp01(mod * edgeHalo);
         }
-        if (outToothCeiling) {
-            *outToothCeiling = std::min(intrinsicCeil, res.toothCeiling);
-        }
-        if (outLoadDelta) {
-            *outLoadDelta = res.loadDelta;
-        }
-        return mod;
+        return shapeByInteractionMode(rawMask, mask, mod, res.toothCeiling, res.loadDelta);
     }
 
     // Vía FollowDocument: respeta rotación/offset/inversión/textura custom de SurfaceParams
     const float height = m_paperSurface->sampleCalibratedHeight(m_paperParams, docX, docY, extraScale, 1.0);
     float mod = mask;
-    if (effectiveStrength > 0.001) {
-        const float strength = clamp01(static_cast<float>(effectiveStrength));
-        const float press = clamp01(pressure01);
-        if (isWet) {
-            const float granulation = clamp01((1.0f - height) * 0.45f + height * 0.75f);
-            const float cutoff = (1.0f - mask) * 0.76f;
-            const float edgeTooth = clamp01((height - cutoff) * 1.9f + mask * 0.25f);
-            const float wetFactor = edgeTooth * (0.78f + 0.22f * granulation);
-            const float leak = clamp01(1.0f - strength * 1.15f);
-            mod = clamp01(mask * (leak + (1.0f - leak) * wetFactor));
-            if (m_preset.wetDilution > 0.02) {
-                const float dil = clamp01(static_cast<float>(m_preset.wetDilution));
-                const float edgeHalo = (mask < 0.45f) ? (1.0f + dil * 0.16f) : (1.0f - dil * 0.08f);
-                mod = clamp01(mod * edgeHalo);
-            }
-        } else {
-            const float cutoff = (1.0f - mask) * (1.05f - press * 0.30f);
-            const float rawTooth = clamp01((height - cutoff) * 2.35f);
-            const float valleyLeak = clamp01(1.0f - strength * 1.45f);
-            const float effectiveTooth = valleyLeak + (1.0f - valleyLeak) * rawTooth;
-            mod = clamp01(mask * effectiveTooth);
+    const float strength = clamp01(static_cast<float>(effectiveStrength));
+    const float press = clamp01(pressure01);
+    if (isWet) {
+        const float granulation = clamp01((1.0f - height) * 0.45f + height * 0.75f);
+        const float cutoff = (1.0f - mask) * 0.76f;
+        const float edgeTooth = clamp01((height - cutoff) * 1.9f + mask * 0.25f);
+        const float wetFactor = edgeTooth * (0.78f + 0.22f * granulation);
+        const float leak = clamp01(1.0f - strength * 1.15f);
+        mod = clamp01(mask * (leak + (1.0f - leak) * wetFactor));
+        if (m_preset.wetDilution > 0.02) {
+            const float dil = clamp01(static_cast<float>(m_preset.wetDilution));
+            const float edgeHalo = (mask < 0.45f) ? (1.0f + dil * 0.16f) : (1.0f - dil * 0.08f);
+            mod = clamp01(mod * edgeHalo);
         }
+    } else {
+        const float cutoff = (1.0f - mask) * (1.05f - press * 0.30f);
+        const float rawTooth = clamp01((height - cutoff) * 2.35f);
+        const float valleyLeak = clamp01(1.0f - strength * 1.45f);
+        const float effectiveTooth = valleyLeak + (1.0f - valleyLeak) * rawTooth;
+        mod = clamp01(mask * effectiveTooth);
     }
 
-    if (outToothCeiling) {
-        float paperCeil = 1.0f;
-        if (!isWet && effectiveStrength >= 0.32) {
-            const float ceilMin = clamp01(pressure01 * 0.14f);
-            paperCeil = clamp01(ceilMin + (1.0f - ceilMin) * clamp01(height * 1.25f));
-        }
-        *outToothCeiling = std::min(intrinsicCeil, paperCeil);
+    float paperCeil = 1.0f;
+    if (!isWet && effectiveStrength >= 0.32) {
+        const float ceilMin = clamp01(pressure01 * 0.14f);
+        paperCeil = clamp01(ceilMin + (1.0f - ceilMin) * clamp01(height * 1.25f));
     }
-    return mod;
+    return shapeByInteractionMode(rawMask, mask, mod, paperCeil, 0.0f);
 }
 
 void BrushEngine::ensureTileScratch(TiledLayerSurface& surface,

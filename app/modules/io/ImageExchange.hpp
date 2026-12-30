@@ -43,6 +43,14 @@ public:
                                    int& outW,
                                    int& outH,
                                    std::vector<std::uint8_t>& outRgba);
+
+    static bool importSurfaceFromPngBytes(const std::uint8_t* pngBytes,
+                                          std::size_t byteCount,
+                                          CanvasDocument& doc,
+                                          const std::string& name,
+                                          bool makeSeamless,
+                                          bool& outApproximatedFromRgb,
+                                          const PngDecodeFn& customPngDecoder = {});
 };
 
 } // namespace studio

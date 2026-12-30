@@ -80,31 +80,60 @@ struct SurfaceParams {
     double roughness = 0.5;    // [0..1]
 };
 
+// Parámetros independientes de apariencia visual del papel (separados de la física del soporte).
+struct VisualPaperParams {
+    bool enabled = true;
+    bool usePhysicalPattern = true; // true = usa el mismo patrón base que el soporte físico
+    PaperSurfaceType type = PaperSurfaceType::None;
+    double scale = 1.0;
+    double rotationDeg = 0.0;
+    double offsetX = 0.0;
+    double offsetY = 0.0;
+    double strength = 0.08;    // Intensidad sutil por defecto (0..0.45)
+    double contrast = 1.0;
+    double brightness = 0.0;
+    bool invert = false;
+};
+
 // Sistema de Superficies y Materiales (Plan C):
 // - Almacena un único canal de altura por soporte (float 0..1) con pirámide mip para anti-aliasing.
+// - Reutiliza pirámides mip entre documentos mediante caché compartida (sin duplicar RAM).
 // - Derivadas/pendientes/normales calculadas al vuelo (ahorra 3x RAM por documento).
-// - Muestreo determinista anclado en coordenadas de DOCUMENTO (docX, docY):
-//   ni el paneo ni el zoom hacen "nadar" la textura.
-// - Soporta texturas procedurales precalculadas y texturas personalizadas seamless.
+// - Muestreo determinista anclado en coordenadas de DOCUMENTO (docX, docY) con precisión segura a grandes coordenadas.
+// - Separa textura visual de textura física de interacción.
 class SurfaceSystem {
 public:
     static constexpr int kTileDim = 256;
 
     SurfaceSystem();
 
-    // Textura personalizada por documento (en escala de grises 0..1, 1 canal).
+    // Textura personalizada por documento (en escala de grises 0..1, 1 canal, compartida si coincide contenido).
     bool setCustomTexture(int width,
                           int height,
                           const std::vector<float>& grayscale01,
                           const std::string& name = "CustomSurface",
-                          bool makeSeamless = false);
+                          bool makeSeamless = false,
+                          bool approximatedFromRgb = false);
+
+    // Importa imagen RGB/RGBA8 como textura personalizada de superficie.
+    // Si tiene información cromática RGB (no puramente gris), calcula una aproximación de luminancia
+    // para el canal de grano/altura y marca outApproximatedFromRgb = true.
+    bool importCustomTextureFromRgba8(int width,
+                                      int height,
+                                      const std::uint8_t* rgba,
+                                      const std::string& name = "CustomSurface",
+                                      bool makeSeamless = true,
+                                      bool* outApproximatedFromRgb = nullptr);
+
     void clearCustomTexture() noexcept;
     bool hasCustomTexture() const noexcept;
+    bool isCustomTextureApproximatedFromRgb() const noexcept { return m_customApproximatedFromRgb; }
     int customTextureWidth() const noexcept { return m_customWidth; }
     int customTextureHeight() const noexcept { return m_customHeight; }
     const std::string& customTextureName() const noexcept { return m_customName; }
-    const std::vector<float>& customTexturePixels() const noexcept { return m_customLevel0; }
+    const std::vector<float>& customTexturePixels() const noexcept;
     std::size_t allocatedCustomBytes() const noexcept;
+    long customPyramidUseCount() const noexcept { return m_customPyramid ? m_customPyramid.use_count() : 0; }
 
     // Altura normalizada [0..1] en coordenadas de documento (API compatible previa).
     float sampleHeight(PaperSurfaceType type, double docX, double docY, double scale = 1.0) const noexcept;
@@ -179,6 +208,13 @@ public:
                                      ColorRGBA8 baseColor,
                                      double visualStrength = 0.08) const noexcept;
 
+    // Aplica únicamente textura visual desacoplada de la física de interacción.
+    ColorRGBA8 applyVisualPaperTexture(const SurfaceParams& physicalParams,
+                                       const VisualPaperParams& visualParams,
+                                       int docX,
+                                       int docY,
+                                       ColorRGBA8 baseColor) const noexcept;
+
     // Memoria compartida de los mapas built-in (diagnóstico/benchmark).
     static std::size_t sharedBuiltInBytes() noexcept;
 
@@ -204,7 +240,7 @@ private:
     int m_customWidth = 0;
     int m_customHeight = 0;
     std::string m_customName;
-    std::vector<float> m_customLevel0;
+    bool m_customApproximatedFromRgb = false;
     std::shared_ptr<const MipPyramid> m_customPyramid;
 };
 

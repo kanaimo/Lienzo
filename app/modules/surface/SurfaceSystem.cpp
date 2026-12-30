@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <unordered_map>
 
 namespace studio {
 
@@ -16,6 +18,26 @@ inline float clamp01(float v) noexcept {
 inline int wrapCoord(int v, int period) noexcept {
     const int r = v % period;
     return (r < 0) ? (r + period) : r;
+}
+
+// Envoltura en doble precisión previa a la conversión a int32: evita desbordamiento
+// de entero y pérdida de continuidad en lienzos muy grandes o desplazamientos extremos.
+inline void wrapPeriodicDouble(double sx, double sy, int w, int h, int& outX0, int& outY0, float& outFx, float& outFy) noexcept {
+    const double wf = static_cast<double>(w);
+    const double hf = static_cast<double>(h);
+    double wx = std::fmod(sx, wf);
+    if (wx < 0.0) wx += wf;
+    if (wx >= wf) wx -= wf;
+    double wy = std::fmod(sy, hf);
+    if (wy < 0.0) wy += hf;
+    if (wy >= hf) wy -= hf;
+
+    const int x0 = std::clamp(static_cast<int>(std::floor(wx)), 0, w - 1);
+    const int y0 = std::clamp(static_cast<int>(std::floor(wy)), 0, h - 1);
+    outX0 = x0;
+    outY0 = y0;
+    outFx = clamp01(static_cast<float>(wx - static_cast<double>(x0)));
+    outFy = clamp01(static_cast<float>(wy - static_cast<double>(y0)));
 }
 
 inline std::uint32_t periodicHash(int x, int y, int period) noexcept {
@@ -164,13 +186,9 @@ const BakedSurfaces& sharedBakedSurfaces() {
 float sampleSharedLevel(const SharedMipLevel& lvl, double sx, double sy) noexcept {
     const int w = lvl.width;
     const int h = lvl.height;
-    const int ix = static_cast<int>(std::floor(sx));
-    const int iy = static_cast<int>(std::floor(sy));
-    const float fx = static_cast<float>(sx - ix);
-    const float fy = static_cast<float>(sy - iy);
-
-    const int x0 = wrapCoord(ix, w);
-    const int y0 = wrapCoord(iy, h);
+    int x0 = 0, y0 = 0;
+    float fx = 0.0f, fy = 0.0f;
+    wrapPeriodicDouble(sx, sy, w, h, x0, y0, fx, fy);
     const int x1 = (x0 + 1) % w;
     const int y1 = (y0 + 1) % h;
 
@@ -305,13 +323,9 @@ void SurfaceSystem::buildMipPyramid(const float* src, int w, int h, MipPyramid& 
 float SurfaceSystem::samplePyramidLevel(const MipLevel& lvl, double sx, double sy) noexcept {
     const int w = lvl.width;
     const int h = lvl.height;
-    const int ix = static_cast<int>(std::floor(sx));
-    const int iy = static_cast<int>(std::floor(sy));
-    const float fx = static_cast<float>(sx - ix);
-    const float fy = static_cast<float>(sy - iy);
-
-    const int x0 = wrapCoord(ix, w);
-    const int y0 = wrapCoord(iy, h);
+    int x0 = 0, y0 = 0;
+    float fx = 0.0f, fy = 0.0f;
+    wrapPeriodicDouble(sx, sy, w, h, x0, y0, fx, fy);
     const int x1 = (x0 + 1) % w;
     const int y1 = (y0 + 1) % h;
 
@@ -344,11 +358,34 @@ float SurfaceSystem::samplePyramidTrilinear(const MipPyramid& pyr, double sx, do
     return s0 + (s1 - s0) * t;
 }
 
+namespace {
+
+struct CustomPyramidKey {
+    std::uint64_t hash = 0;
+    int width = 0;
+    int height = 0;
+    bool operator==(const CustomPyramidKey& o) const noexcept {
+        return hash == o.hash && width == o.width && height == o.height;
+    }
+};
+
+struct CustomPyramidKeyHash {
+    std::size_t operator()(const CustomPyramidKey& k) const noexcept {
+        std::uint64_t h = k.hash;
+        h ^= static_cast<std::uint64_t>(k.width) * 2654435761ULL;
+        h ^= static_cast<std::uint64_t>(k.height) * 2246822519ULL;
+        return static_cast<std::size_t>(h);
+    }
+};
+
+} // namespace
+
 bool SurfaceSystem::setCustomTexture(int width,
                                      int height,
                                      const std::vector<float>& grayscale01,
                                      const std::string& name,
-                                     bool makeSeamless) {
+                                     bool makeSeamless,
+                                     bool approximatedFromRgb) {
     if (width < 4 || height < 4 || width > 2048 || height > 2048) {
         return false;
     }
@@ -365,27 +402,103 @@ bool SurfaceSystem::setCustomTexture(int width,
         clamped = synthesizeSeamlessPeriodic(width, height, clamped);
     }
 
-    auto pyr = std::make_shared<MipPyramid>();
-    buildMipPyramid(clamped.data(), width, height, *pyr);
+    const std::uint64_t hash = fnv1a64(reinterpret_cast<const std::uint8_t*>(clamped.data()),
+                                       expected * sizeof(float));
+    const CustomPyramidKey cacheKey{hash, width, height};
+
+    static std::mutex s_cacheMutex;
+    static std::unordered_map<CustomPyramidKey, std::weak_ptr<const MipPyramid>, CustomPyramidKeyHash> s_cache;
+
+    std::shared_ptr<const MipPyramid> sharedPyr;
+    {
+        std::lock_guard<std::mutex> lock(s_cacheMutex);
+        auto it = s_cache.find(cacheKey);
+        if (it != s_cache.end()) {
+            sharedPyr = it->second.lock();
+        }
+        if (!sharedPyr) {
+            auto created = std::make_shared<MipPyramid>();
+            buildMipPyramid(clamped.data(), width, height, *created);
+            sharedPyr = std::move(created);
+            s_cache[cacheKey] = sharedPyr;
+            // Limpieza oportunista de entradas expiradas
+            for (auto cit = s_cache.begin(); cit != s_cache.end();) {
+                if (cit->second.expired()) {
+                    cit = s_cache.erase(cit);
+                } else {
+                    ++cit;
+                }
+            }
+        }
+    }
 
     m_customWidth = width;
     m_customHeight = height;
     m_customName = name.empty() ? "CustomSurface" : name;
-    m_customLevel0 = std::move(clamped);
-    m_customPyramid = std::move(pyr);
+    m_customApproximatedFromRgb = approximatedFromRgb;
+    m_customPyramid = std::move(sharedPyr);
     return true;
+}
+
+bool SurfaceSystem::importCustomTextureFromRgba8(int width,
+                                              int height,
+                                              const std::uint8_t* rgba,
+                                              const std::string& name,
+                                              bool makeSeamless,
+                                              bool* outApproximatedFromRgb) {
+    if (!rgba || width < 4 || height < 4 || width > 2048 || height > 2048) {
+        if (outApproximatedFromRgb) *outApproximatedFromRgb = false;
+        return false;
+    }
+
+    const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    std::vector<float> gray(count, 0.5f);
+    std::size_t chromaticPixels = 0;
+
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint8_t r = rgba[i * 4ULL + 0];
+        const std::uint8_t g = rgba[i * 4ULL + 1];
+        const std::uint8_t b = rgba[i * 4ULL + 2];
+        const float a = static_cast<float>(rgba[i * 4ULL + 3]) * (1.0f / 255.0f);
+
+        const int maxDiff = std::max({std::abs(static_cast<int>(r) - static_cast<int>(g)),
+                                      std::abs(static_cast<int>(g) - static_cast<int>(b)),
+                                      std::abs(static_cast<int>(r) - static_cast<int>(b))});
+        if (maxDiff > 4 && a > 0.05f) {
+            ++chromaticPixels;
+        }
+
+        const float luma = (0.2126f * static_cast<float>(r) +
+                            0.7152f * static_cast<float>(g) +
+                            0.0722f * static_cast<float>(b)) * (1.0f / 255.0f);
+        gray[i] = clamp01(0.5f * (1.0f - a) + luma * a);
+    }
+
+    const bool approxRgb = (chromaticPixels * 100ULL > count);
+    if (outApproximatedFromRgb) {
+        *outApproximatedFromRgb = approxRgb;
+    }
+    return setCustomTexture(width, height, gray, name, makeSeamless, approxRgb);
 }
 
 void SurfaceSystem::clearCustomTexture() noexcept {
     m_customWidth = 0;
     m_customHeight = 0;
     m_customName.clear();
-    m_customLevel0.clear();
+    m_customApproximatedFromRgb = false;
     m_customPyramid.reset();
 }
 
 bool SurfaceSystem::hasCustomTexture() const noexcept {
     return m_customPyramid && !m_customPyramid->empty() && m_customWidth > 0 && m_customHeight > 0;
+}
+
+const std::vector<float>& SurfaceSystem::customTexturePixels() const noexcept {
+    static const std::vector<float> kEmpty;
+    if (!m_customPyramid || m_customPyramid->levels.empty()) {
+        return kEmpty;
+    }
+    return m_customPyramid->levels[0].data;
 }
 
 std::size_t SurfaceSystem::allocatedCustomBytes() const noexcept {
@@ -589,6 +702,42 @@ ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(const SurfaceParams& params,
         clampCh(static_cast<float>(baseColor.b) + offset * 0.94f),
         baseColor.a
     };
+}
+
+ColorRGBA8 SurfaceSystem::applyVisualPaperTexture(const SurfaceParams& physicalParams,
+                                                  const VisualPaperParams& visualParams,
+                                                  int docX,
+                                                  int docY,
+                                                  ColorRGBA8 baseColor) const noexcept {
+    if (!visualParams.enabled || visualParams.strength <= 0.001) {
+        return baseColor;
+    }
+    SurfaceParams effective{};
+    if (visualParams.usePhysicalPattern) {
+        if (physicalParams.type == PaperSurfaceType::None) {
+            return baseColor;
+        }
+        effective.type = physicalParams.type;
+    } else {
+        if (visualParams.type == PaperSurfaceType::None) {
+            return baseColor;
+        }
+        effective.type = visualParams.type;
+    }
+    effective.scale = std::clamp(visualParams.scale, 0.1, 8.0);
+    effective.rotationDeg = visualParams.rotationDeg;
+    effective.offsetX = visualParams.offsetX;
+    effective.offsetY = visualParams.offsetY;
+    effective.contrast = std::clamp(visualParams.contrast, 0.25, 2.5);
+    effective.brightness = std::clamp(visualParams.brightness, -0.5, 0.5);
+    effective.invert = visualParams.invert;
+    effective.strength = 1.0;
+
+    return applySubtlePaperGrain(effective,
+                                 docX,
+                                 docY,
+                                 baseColor,
+                                 std::clamp(visualParams.strength, 0.0, 0.45));
 }
 
 } // namespace studio

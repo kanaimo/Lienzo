@@ -182,7 +182,70 @@ void curveFromJson(const QJsonObject& o, ResponseCurve& c) {
     }
 }
 
-QJsonObject presetToJson(const BrushPreset& p) {
+QJsonObject dynamicBindingToJson(const DynamicBinding& b) {
+    QJsonObject o;
+    o.insert(QStringLiteral("enabled"), b.enabled);
+    o.insert(QStringLiteral("sensor"), static_cast<int>(b.sensor));
+    o.insert(QStringLiteral("target"), static_cast<int>(b.target));
+    o.insert(QStringLiteral("combine"), static_cast<int>(b.combine));
+    o.insert(QStringLiteral("strength"), b.strength);
+    o.insert(QStringLiteral("unavailableFallback"), b.unavailableFallback);
+    o.insert(QStringLiteral("fallbackValue"), b.fallbackValue);
+    if (!b.sourceTag.empty()) {
+        o.insert(QStringLiteral("sourceTag"), QString::fromStdString(b.sourceTag));
+    }
+    QJsonObject c;
+    c.insert(QStringLiteral("minIn"), b.curve.minIn);
+    c.insert(QStringLiteral("maxIn"), b.curve.maxIn);
+    c.insert(QStringLiteral("gamma"), b.curve.gamma);
+    c.insert(QStringLiteral("minOut"), b.curve.minOut);
+    c.insert(QStringLiteral("maxOut"), b.curve.maxOut);
+    c.insert(QStringLiteral("invert"), b.curve.invert);
+    c.insert(QStringLiteral("constantValue"), b.curve.constantValue);
+    c.insert(QStringLiteral("pointCount"), b.curve.pointCount);
+    QJsonArray px, py;
+    const int n = std::clamp(b.curve.pointCount, 0, 8);
+    for (int i = 0; i < n; ++i) {
+        px.append(b.curve.ptsX[i]);
+        py.append(b.curve.ptsY[i]);
+    }
+    c.insert(QStringLiteral("ptsX"), px);
+    c.insert(QStringLiteral("ptsY"), py);
+    o.insert(QStringLiteral("curve"), c);
+    return o;
+}
+
+DynamicBinding dynamicBindingFromJson(const QJsonObject& o) {
+    DynamicBinding b{};
+    b.enabled = o.value(QStringLiteral("enabled")).toBool(true);
+    b.sensor = static_cast<DynamicSensor>(std::clamp(o.value(QStringLiteral("sensor")).toInt(0), 0, static_cast<int>(DynamicSensor::Count) - 1));
+    b.target = static_cast<DynamicTarget>(std::clamp(o.value(QStringLiteral("target")).toInt(0), 0, static_cast<int>(DynamicTarget::Count) - 1));
+    b.combine = static_cast<DynamicCombineOp>(std::clamp(o.value(QStringLiteral("combine")).toInt(0), 0, 5));
+    b.strength = o.value(QStringLiteral("strength")).toDouble(1.0);
+    b.unavailableFallback = o.value(QStringLiteral("unavailableFallback")).toBool(false);
+    b.fallbackValue = o.value(QStringLiteral("fallbackValue")).toDouble(1.0);
+    b.sourceTag = o.value(QStringLiteral("sourceTag")).toString().toStdString();
+    const QJsonObject c = o.value(QStringLiteral("curve")).toObject();
+    if (!c.isEmpty()) {
+        b.curve.minIn = c.value(QStringLiteral("minIn")).toDouble(0.0);
+        b.curve.maxIn = c.value(QStringLiteral("maxIn")).toDouble(1.0);
+        b.curve.gamma = c.value(QStringLiteral("gamma")).toDouble(1.0);
+        b.curve.minOut = c.value(QStringLiteral("minOut")).toDouble(0.0);
+        b.curve.maxOut = c.value(QStringLiteral("maxOut")).toDouble(1.0);
+        b.curve.invert = c.value(QStringLiteral("invert")).toBool(false);
+        b.curve.constantValue = c.value(QStringLiteral("constantValue")).toDouble(1.0);
+        b.curve.pointCount = std::clamp(c.value(QStringLiteral("pointCount")).toInt(0), 0, 8);
+        const QJsonArray px = c.value(QStringLiteral("ptsX")).toArray();
+        const QJsonArray py = c.value(QStringLiteral("ptsY")).toArray();
+        for (int i = 0; i < b.curve.pointCount && i < px.size() && i < py.size(); ++i) {
+            b.curve.ptsX[i] = static_cast<float>(px[i].toDouble(0.0));
+            b.curve.ptsY[i] = static_cast<float>(py[i].toDouble(0.0));
+        }
+    }
+    return b;
+}
+
+QJsonObject presetToJson(const BrushPreset& p, bool includeOriginalSnapshot = true) {
     QJsonObject o;
     o.insert(QStringLiteral("id"), QString::fromStdString(p.id));
     o.insert(QStringLiteral("schemaVersion"), p.schemaVersion);
@@ -244,6 +307,12 @@ QJsonObject presetToJson(const BrushPreset& p) {
     o.insert(QStringLiteral("textureDepthJitter"), p.textureDepthJitter);
     o.insert(QStringLiteral("texturePressureDepth"), p.texturePressureDepth);
     o.insert(QStringLiteral("protectTexture"), p.protectTexture);
+    o.insert(QStringLiteral("surfaceDocumentSupport"), static_cast<int>(p.surfaceConfig.documentSupport));
+    o.insert(QStringLiteral("surfaceInteractionMode"), static_cast<int>(p.surfaceConfig.interactionMode));
+    o.insert(QStringLiteral("supportInfluence"), p.surfaceConfig.supportInfluence);
+    if (!p.surfaceConfig.materialId.empty()) {
+        o.insert(QStringLiteral("surfaceMaterialId"), QString::fromStdString(p.surfaceConfig.materialId));
+    }
     if (p.customGrainWidth > 0 && p.customGrainHeight > 0 &&
         p.customGrainAlpha.size() == static_cast<std::size_t>(p.customGrainWidth * p.customGrainHeight)) {
         o.insert(QStringLiteral("customGrainWidth"), p.customGrainWidth);
@@ -273,10 +342,33 @@ QJsonObject presetToJson(const BrushPreset& p) {
     o.insert(QStringLiteral("tiltToSize"), curveToJson(p.tiltToSize));
     o.insert(QStringLiteral("velocityToSize"), curveToJson(p.velocityToSize));
     o.insert(QStringLiteral("seed"), QString::number(p.seed));
+    o.insert(QStringLiteral("hasPresetColor"), p.hasPresetColor);
+    o.insert(QStringLiteral("colorR"), static_cast<int>(p.color.r));
+    o.insert(QStringLiteral("colorG"), static_cast<int>(p.color.g));
+    o.insert(QStringLiteral("colorB"), static_cast<int>(p.color.b));
+    o.insert(QStringLiteral("colorA"), static_cast<int>(p.color.a));
+    if (!p.provenance.sourceFormat.empty() || !p.provenance.sourceName.empty()) {
+        QJsonObject prov;
+        prov.insert(QStringLiteral("sourceFormat"), QString::fromStdString(p.provenance.sourceFormat));
+        prov.insert(QStringLiteral("sourceName"), QString::fromStdString(p.provenance.sourceName));
+        prov.insert(QStringLiteral("sourceUuid"), QString::fromStdString(p.provenance.sourceUuid));
+        prov.insert(QStringLiteral("sourceToolClass"), QString::fromStdString(p.provenance.sourceToolClass));
+        o.insert(QStringLiteral("provenance"), prov);
+    }
+    if (!p.dynamicBindings.empty()) {
+        QJsonArray bindings;
+        for (const auto& b : p.dynamicBindings) {
+            bindings.append(dynamicBindingToJson(b));
+        }
+        o.insert(QStringLiteral("dynamicBindings"), bindings);
+    }
+    if (includeOriginalSnapshot && p.importedDefaults) {
+        o.insert(QStringLiteral("originalPreset"), presetToJson(*p.importedDefaults, false));
+    }
     return o;
 }
 
-BrushPreset presetFromJson(const QJsonObject& o) {
+BrushPreset presetFromJson(const QJsonObject& o, bool loadOriginalSnapshot = true) {
     BrushPreset p{};
     p.id = o.value(QStringLiteral("id")).toString().toStdString();
     p.schemaVersion = o.value(QStringLiteral("schemaVersion")).toInt(3);
@@ -287,8 +379,8 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.baseSizePx = std::clamp(o.value(QStringLiteral("baseSizePx")).toDouble(18.0), 1.0, 1000.0);
     p.opacity = std::clamp(o.value(QStringLiteral("opacity")).toDouble(1.0), 0.01, 1.0);
     p.flow = std::clamp(o.value(QStringLiteral("flow")).toDouble(1.0), 0.01, 1.0);
-    p.spacingRatio = std::clamp(o.value(QStringLiteral("spacingRatio")).toDouble(0.12), 0.02, 1.5);
-    p.hardness = std::clamp(o.value(QStringLiteral("hardness")).toDouble(0.85), 0.02, 1.0);
+    p.spacingRatio = std::clamp(o.value(QStringLiteral("spacingRatio")).toDouble(0.12), 0.01, 1.5);
+    p.hardness = std::clamp(o.value(QStringLiteral("hardness")).toDouble(0.85), 0.0, 1.0);
     p.angleDeg = std::clamp(o.value(QStringLiteral("angleDeg")).toDouble(0.0), -180.0, 180.0);
     p.aspectRatio = std::clamp(o.value(QStringLiteral("aspectRatio")).toDouble(1.0), 0.1, 1.0);
     p.followStrokeDirection = o.value(QStringLiteral("followStrokeDirection")).toBool(false);
@@ -348,6 +440,12 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.textureDepthJitter = std::clamp(o.value(QStringLiteral("textureDepthJitter")).toDouble(0.0), 0.0, 1.0);
     p.texturePressureDepth = o.value(QStringLiteral("texturePressureDepth")).toBool(false);
     p.protectTexture = o.value(QStringLiteral("protectTexture")).toBool(false);
+    p.surfaceConfig.documentSupport = static_cast<DocumentSupportMode>(std::clamp(o.value(QStringLiteral("surfaceDocumentSupport")).toInt(0), 0, 3));
+    p.surfaceConfig.interactionMode = static_cast<SurfaceInteractionMode>(std::clamp(o.value(QStringLiteral("surfaceInteractionMode")).toInt(0), 0, 4));
+    p.surfaceConfig.supportInfluence = std::clamp(o.value(QStringLiteral("supportInfluence")).toDouble(1.0), 0.0, 1.5);
+    if (o.contains(QStringLiteral("surfaceMaterialId"))) {
+        p.surfaceConfig.materialId = o.value(QStringLiteral("surfaceMaterialId")).toString().toStdString();
+    }
     p.customGrainWidth = o.value(QStringLiteral("customGrainWidth")).toInt(0);
     p.customGrainHeight = o.value(QStringLiteral("customGrainHeight")).toInt(0);
     if (p.customGrainWidth > 0 && p.customGrainHeight > 0 && p.customGrainWidth <= 1024 && p.customGrainHeight <= 1024) {
@@ -366,7 +464,7 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.tipFlipY = o.value(QStringLiteral("tipFlipY")).toBool(false);
     p.randomFlipX = o.value(QStringLiteral("randomFlipX")).toBool(false);
     p.randomFlipY = o.value(QStringLiteral("randomFlipY")).toBool(false);
-    p.minRoundness = std::clamp(o.value(QStringLiteral("minRoundness")).toDouble(0.08), 0.08, 1.0);
+    p.minRoundness = std::clamp(o.value(QStringLiteral("minRoundness")).toDouble(0.08), 0.01, 1.0);
     p.roundnessJitter = std::clamp(o.value(QStringLiteral("roundnessJitter")).toDouble(0.0), 0.0, 1.0);
     p.rotationJitter = std::clamp(o.value(QStringLiteral("rotationJitter")).toDouble(0.0), 0.0, 1.0);
     p.sizeJitter = std::clamp(o.value(QStringLiteral("sizeJitter")).toDouble(0.0), 0.0, 1.0);
@@ -393,6 +491,37 @@ BrushPreset presetFromJson(const QJsonObject& o) {
             if (ok) p.seed = parsed;
         } else if (sv.isDouble() && sv.toDouble() >= 0.0) {
             p.seed = static_cast<std::uint64_t>(sv.toDouble());
+        }
+    }
+    p.hasPresetColor = o.value(QStringLiteral("hasPresetColor")).toBool(false);
+    if (o.contains(QStringLiteral("colorR"))) {
+        p.color.r = static_cast<std::uint8_t>(std::clamp(o.value(QStringLiteral("colorR")).toInt(24), 0, 255));
+        p.color.g = static_cast<std::uint8_t>(std::clamp(o.value(QStringLiteral("colorG")).toInt(28), 0, 255));
+        p.color.b = static_cast<std::uint8_t>(std::clamp(o.value(QStringLiteral("colorB")).toInt(36), 0, 255));
+        p.color.a = static_cast<std::uint8_t>(std::clamp(o.value(QStringLiteral("colorA")).toInt(255), 0, 255));
+    }
+    if (o.contains(QStringLiteral("provenance"))) {
+        const QJsonObject prov = o.value(QStringLiteral("provenance")).toObject();
+        p.provenance.sourceFormat = prov.value(QStringLiteral("sourceFormat")).toString(QStringLiteral("Native")).toStdString();
+        p.provenance.sourceName = prov.value(QStringLiteral("sourceName")).toString().toStdString();
+        p.provenance.sourceUuid = prov.value(QStringLiteral("sourceUuid")).toString().toStdString();
+        p.provenance.sourceToolClass = prov.value(QStringLiteral("sourceToolClass")).toString().toStdString();
+    }
+    if (o.contains(QStringLiteral("dynamicBindings"))) {
+        const QJsonArray bindings = o.value(QStringLiteral("dynamicBindings")).toArray();
+        p.dynamicBindings.reserve(static_cast<std::size_t>(bindings.size()));
+        for (const auto& bv : bindings) {
+            if (bv.isObject()) {
+                p.dynamicBindings.push_back(dynamicBindingFromJson(bv.toObject()));
+            }
+        }
+    }
+    if (loadOriginalSnapshot) {
+        if (o.contains(QStringLiteral("originalPreset")) && o.value(QStringLiteral("originalPreset")).isObject()) {
+            BrushPreset orig = presetFromJson(o.value(QStringLiteral("originalPreset")).toObject(), false);
+            p.importedDefaults = std::make_shared<const BrushPreset>(std::move(orig));
+        } else if (!p.id.empty()) {
+            captureBrushDefaults(p);
         }
     }
     return p;
@@ -1142,7 +1271,7 @@ void CanvasViewportItem::setBrushFlow(qreal flow) {
 }
 
 void CanvasViewportItem::setBrushHardness(qreal hardness) {
-    const qreal clamped = std::clamp(hardness, 0.02, 1.0);
+    const qreal clamped = std::clamp(hardness, 0.0, 1.0);
     if (qFuzzyCompare(m_activeHardness, clamped)) return;
     m_activeHardness = clamped;
     applyCurrentPreset();
@@ -1167,6 +1296,9 @@ void CanvasViewportItem::selectPreset(int index) {
     m_activeHardness = p.hardness;
     m_eraserMode = p.isEraser;
     m_eyedropperMode = false;
+    if (p.hasPresetColor) {
+        m_activeColor = QColor(p.color.r, p.color.g, p.color.b);
+    }
 
     m_recentBrushes.removeAll(index);
     m_recentBrushes.prepend(index);
@@ -1356,7 +1488,7 @@ void CanvasViewportItem::saveUserPresetsToDisk() const {
         delArr.append(id);
     }
     QJsonObject root;
-    root.insert(QStringLiteral("version"), 3);
+    root.insert(QStringLiteral("version"), 4);
     root.insert(QStringLiteral("presets"), arr);
     root.insert(QStringLiteral("deletedFactoryIds"), delArr);
     QFile f(userPresetsFilePath());
@@ -1377,6 +1509,8 @@ QVariantMap CanvasViewportItem::activeBrushDetails() const {
     m.insert(QStringLiteral("family"), QString::fromLatin1(toString(p.family)));
     m.insert(QStringLiteral("tipKind"), QString::fromLatin1(toString(p.tipKind)));
     m.insert(QStringLiteral("isFactory"), isFactoryPresetId(p.id));
+    m.insert(QStringLiteral("hasPresetColor"), p.hasPresetColor);
+    m.insert(QStringLiteral("presetColor"), QColor(p.color.r, p.color.g, p.color.b).name(QColor::HexRgb).toUpper());
     m.insert(QStringLiteral("hasCustomTip"), p.customTipWidth > 0 && p.customTipHeight > 0);
     m.insert(QStringLiteral("hasCustomGrain"), p.customGrainWidth > 0 && p.customGrainHeight > 0);
 
@@ -1409,6 +1543,8 @@ QVariantMap CanvasViewportItem::activeBrushDetails() const {
 
     m.insert(QStringLiteral("hasPaperGrain"), p.hasPaperGrain);
     m.insert(QStringLiteral("canvasAbsorption"), p.canvasAbsorption);
+    m.insert(QStringLiteral("surfaceInteractionMode"), static_cast<int>(p.surfaceConfig.interactionMode));
+    m.insert(QStringLiteral("supportInfluence"), p.surfaceConfig.supportInfluence);
     m.insert(QStringLiteral("grainScale"), p.grainScale);
     m.insert(QStringLiteral("grainStrength"), p.grainStrength);
     m.insert(QStringLiteral("tipGrainStrength"), p.tipGrainStrength);
@@ -1462,10 +1598,10 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
         m_activeFlow = std::clamp(value.toDouble(), 0.01, 1.0);
         p.flow = m_activeFlow;
     } else if (key == QStringLiteral("hardness")) {
-        m_activeHardness = std::clamp(value.toDouble(), 0.02, 1.0);
+        m_activeHardness = std::clamp(value.toDouble(), 0.0, 1.0);
         p.hardness = m_activeHardness;
     } else if (key == QStringLiteral("spacingRatio")) {
-        p.spacingRatio = std::clamp(value.toDouble(), 0.02, 1.5);
+        p.spacingRatio = std::clamp(value.toDouble(), 0.01, 1.5);
     } else if (key == QStringLiteral("angleDeg")) {
         p.angleDeg = std::clamp(value.toDouble(), -180.0, 180.0);
     } else if (key == QStringLiteral("aspectRatio")) {
@@ -1479,6 +1615,25 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
     } else if (key == QStringLiteral("canvasAbsorption")) {
         p.canvasAbsorption = std::clamp(value.toDouble(), 0.0, 1.5);
         p.hasPaperGrain = (p.canvasAbsorption > 0.01) || (p.tipGrainStrength > 0.01) || (p.grainStrength > 0.01);
+    } else if (key == QStringLiteral("surfaceInteractionMode")) {
+        const auto m = static_cast<SurfaceInteractionMode>(std::clamp(value.toInt(), 0, 4));
+        p.surfaceConfig.interactionMode = m;
+        if (m == SurfaceInteractionMode::Ignore) {
+            p.surfaceConfig.documentSupport = DocumentSupportMode::IgnoreDocument;
+        } else if (m != SurfaceInteractionMode::Auto) {
+            if (p.surfaceConfig.documentSupport == DocumentSupportMode::IgnoreDocument) {
+                p.surfaceConfig.documentSupport = DocumentSupportMode::Auto;
+            }
+            if (p.surfaceConfig.supportInfluence <= 0.05) {
+                p.surfaceConfig.supportInfluence = 0.75;
+            }
+        }
+    } else if (key == QStringLiteral("supportInfluence")) {
+        p.surfaceConfig.supportInfluence = std::clamp(value.toDouble(), 0.0, 1.5);
+        if (p.surfaceConfig.supportInfluence > 0.05 &&
+            p.surfaceConfig.documentSupport == DocumentSupportMode::IgnoreDocument) {
+            p.surfaceConfig.documentSupport = DocumentSupportMode::Auto;
+        }
     } else if (key == QStringLiteral("grainScale")) {
         p.grainScale = std::clamp(value.toDouble(), 0.25, 4.0);
     } else if (key == QStringLiteral("grainStrength")) {
@@ -1592,10 +1747,18 @@ void CanvasViewportItem::resetActiveBrushToFactory() {
         if (fp.id == cur.id) {
             cur = fp;
             selectPreset(m_activePresetIndex);
+            saveUserPresetsToDisk();
             m_statusText = QStringLiteral("Pincel restablecido: %1").arg(QString::fromStdString(cur.name));
             emit telemetryChanged();
             return;
         }
+    }
+    if (restoreBrushDefaults(cur)) {
+        selectPreset(m_activePresetIndex);
+        saveUserPresetsToDisk();
+        m_statusText = QStringLiteral("Pincel importado restablecido: %1").arg(QString::fromStdString(cur.name));
+        emit telemetryChanged();
+        return;
     }
     cur.canvasAbsorption = 1.0;
     cur.tipGrainScale = 1.0;
@@ -1613,6 +1776,9 @@ void CanvasViewportItem::resetActiveBrushToFactory() {
     cur.sizeJitter = 0.0;
     cur.opacityJitter = 0.0;
     selectPreset(m_activePresetIndex);
+    saveUserPresetsToDisk();
+    m_statusText = QStringLiteral("Pincel restablecido: %1").arg(QString::fromStdString(cur.name));
+    emit telemetryChanged();
 }
 
 bool CanvasViewportItem::duplicateActiveBrush(const QString& newName) {
@@ -1632,6 +1798,7 @@ bool CanvasViewportItem::duplicateActiveBrush(const QString& newName) {
     copy.category = "Personalizado";
     copy.id = "custom_" + std::to_string(QDateTime::currentMSecsSinceEpoch());
     copy.backendType = "UserSavedV3";
+    captureBrushDefaults(copy);
 
     m_presets.push_back(std::move(copy));
     saveUserPresetsToDisk();
@@ -1880,15 +2047,55 @@ bool CanvasViewportItem::paperVisible() const noexcept {
     return activeDoc().isPaperVisible();
 }
 
+bool CanvasViewportItem::physicalSupportLocked() const noexcept {
+    return activeDoc().isPhysicalSupportLocked();
+}
+
+QString CanvasViewportItem::customSurfaceName() const {
+    return QString::fromStdString(activeDoc().metadata().customSurfaceName);
+}
+
+bool CanvasViewportItem::customSurfaceApproximated() const noexcept {
+    return activeDoc().isCustomSurfaceApproximatedFromRgb();
+}
+
+bool CanvasViewportItem::paperVisualEnabled() const noexcept {
+    return activeDoc().paperVisualEnabled();
+}
+
+QString CanvasViewportItem::paperVisualSurfaceKey() const {
+    return QString::fromStdString(activeDoc().paperVisualSurfaceKey());
+}
+
+qreal CanvasViewportItem::paperVisualScale() const noexcept {
+    return activeDoc().paperVisualScale();
+}
+
+qreal CanvasViewportItem::paperVisualStrength() const noexcept {
+    return activeDoc().paperVisualStrength();
+}
+
+qreal CanvasViewportItem::paperVisualContrast() const noexcept {
+    return activeDoc().paperVisualContrast();
+}
+
+qreal CanvasViewportItem::paperVisualBrightness() const noexcept {
+    return activeDoc().paperVisualBrightness();
+}
+
 void CanvasViewportItem::setPaperSurface(int type) {
-    const int clamped = std::clamp(type, 0, 5);
+    const int clamped = std::clamp(type, 0, 6);
     auto& doc = activeDoc();
-    doc.setPaperSurface(static_cast<PaperSurfaceType>(clamped),
-                        doc.paperGrainScale(),
-                        doc.paperGrainStrength());
+    if (!doc.setPaperSurface(static_cast<PaperSurfaceType>(clamped),
+                             doc.paperGrainScale(),
+                             doc.paperGrainStrength())) {
+        m_statusText = QStringLiteral("Soporte físico bloqueado tras el primer trazo; ajusta solo la apariencia visual");
+        emit telemetryChanged();
+        return;
+    }
     triggerCompositeSync(true);
     syncBrushPreview();
-    m_statusText = QStringLiteral("Soporte: %1").arg(QString::fromUtf8(displayName(static_cast<PaperSurfaceType>(clamped))));
+    m_statusText = QStringLiteral("Soporte físico: %1").arg(QString::fromUtf8(displayName(static_cast<PaperSurfaceType>(clamped))));
     emit documentChanged();
     emit tabsChanged();
     emit telemetryChanged();
@@ -1896,7 +2103,11 @@ void CanvasViewportItem::setPaperSurface(int type) {
 
 void CanvasViewportItem::setPaperGrainScale(qreal scale) {
     auto& doc = activeDoc();
-    doc.setPaperCalibration(scale, doc.paperGrainStrength(), doc.paperContrast(), doc.paperBrightness());
+    if (!doc.setPaperCalibration(scale, doc.paperGrainStrength(), doc.paperContrast(), doc.paperBrightness())) {
+        m_statusText = QStringLiteral("Soporte físico bloqueado tras el primer trazo");
+        emit telemetryChanged();
+        return;
+    }
     if (doc.paperSurfaceType() != PaperSurfaceType::None) {
         m_deferredCompositeTimer.start(90);
     }
@@ -1906,7 +2117,11 @@ void CanvasViewportItem::setPaperGrainScale(qreal scale) {
 
 void CanvasViewportItem::setPaperGrainStrength(qreal strength) {
     auto& doc = activeDoc();
-    doc.setPaperCalibration(doc.paperGrainScale(), strength, doc.paperContrast(), doc.paperBrightness());
+    if (!doc.setPaperCalibration(doc.paperGrainScale(), strength, doc.paperContrast(), doc.paperBrightness())) {
+        m_statusText = QStringLiteral("Soporte físico bloqueado tras el primer trazo");
+        emit telemetryChanged();
+        return;
+    }
     if (doc.paperSurfaceType() != PaperSurfaceType::None) {
         m_deferredCompositeTimer.start(90);
     }
@@ -1916,7 +2131,11 @@ void CanvasViewportItem::setPaperGrainStrength(qreal strength) {
 
 void CanvasViewportItem::setPaperContrast(qreal contrast) {
     auto& doc = activeDoc();
-    doc.setPaperCalibration(doc.paperGrainScale(), doc.paperGrainStrength(), contrast, doc.paperBrightness());
+    if (!doc.setPaperCalibration(doc.paperGrainScale(), doc.paperGrainStrength(), contrast, doc.paperBrightness())) {
+        m_statusText = QStringLiteral("Soporte físico bloqueado tras el primer trazo");
+        emit telemetryChanged();
+        return;
+    }
     if (doc.paperSurfaceType() != PaperSurfaceType::None) {
         m_deferredCompositeTimer.start(90);
     }
@@ -1926,12 +2145,80 @@ void CanvasViewportItem::setPaperContrast(qreal contrast) {
 
 void CanvasViewportItem::setPaperBrightness(qreal brightness) {
     auto& doc = activeDoc();
-    doc.setPaperCalibration(doc.paperGrainScale(), doc.paperGrainStrength(), doc.paperContrast(), brightness);
+    if (!doc.setPaperCalibration(doc.paperGrainScale(), doc.paperGrainStrength(), doc.paperContrast(), brightness)) {
+        m_statusText = QStringLiteral("Soporte físico bloqueado tras el primer trazo");
+        emit telemetryChanged();
+        return;
+    }
     if (doc.paperSurfaceType() != PaperSurfaceType::None) {
         m_deferredCompositeTimer.start(90);
     }
     syncBrushPreview();
     emit documentChanged();
+}
+
+bool CanvasViewportItem::importCustomPaperImageWithDialog(bool makeSeamless) {
+    auto& doc = activeDoc();
+    if (doc.isPhysicalSupportLocked()) {
+        m_statusText = QStringLiteral("No se puede cambiar la textura física de un lienzo con trazos");
+        emit telemetryChanged();
+        return false;
+    }
+    m_autosaveTimer.stop();
+    const QString selectedPath = NativeFileDialogs::openImageLayerFile(window());
+    m_autosaveTimer.start();
+    if (selectedPath.isEmpty()) return false;
+
+    QImage img(selectedPath);
+    if (img.isNull()) {
+        m_statusText = QStringLiteral("No se pudo leer la imagen de textura");
+        emit telemetryChanged();
+        return false;
+    }
+    img = img.convertToFormat(QImage::Format_RGBA8888);
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(img.width()) * static_cast<std::size_t>(img.height()) * 4ULL);
+    for (int y = 0; y < img.height(); ++y) {
+        std::memcpy(rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(img.width()) * 4ULL,
+                    img.constScanLine(y),
+                    static_cast<std::size_t>(img.width()) * 4ULL);
+    }
+
+    bool approxRgb = false;
+    const QFileInfo fi(selectedPath);
+    if (!doc.importCustomPaperImageRgba(img.width(),
+                                        img.height(),
+                                        rgba.data(),
+                                        fi.completeBaseName().toStdString(),
+                                        makeSeamless,
+                                        &approxRgb)) {
+        m_statusText = QStringLiteral("Error importando textura personalizada (mínimo 4×4 px)");
+        emit telemetryChanged();
+        return false;
+    }
+
+    triggerCompositeSync(true);
+    syncBrushPreview();
+    m_statusText = approxRgb
+        ? QStringLiteral("Textura '%1' importada (grano aproximado desde luminancia RGB)").arg(fi.fileName())
+        : QStringLiteral("Textura personalizada '%1' cargada").arg(fi.fileName());
+    emit documentChanged();
+    emit tabsChanged();
+    emit telemetryChanged();
+    return true;
+}
+
+bool CanvasViewportItem::clearCustomPaperTexture() {
+    auto& doc = activeDoc();
+    if (!doc.clearCustomPaperTexture()) {
+        m_statusText = QStringLiteral("Soporte físico bloqueado tras el primer trazo");
+        emit telemetryChanged();
+        return false;
+    }
+    triggerCompositeSync(true);
+    syncBrushPreview();
+    emit documentChanged();
+    emit tabsChanged();
+    return true;
 }
 
 void CanvasViewportItem::togglePaperVisible() {
@@ -1942,6 +2229,46 @@ void CanvasViewportItem::togglePaperVisible() {
         emit layersChanged();
         emit documentChanged();
     }
+}
+
+void CanvasViewportItem::setVisualPaperEnabled(bool enabled) {
+    activeDoc().setVisualPaperEnabled(enabled);
+    triggerCompositeSync(true);
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setVisualPaperSurfaceKey(const QString& key) {
+    activeDoc().setVisualPaperSurface(key.toStdString());
+    triggerCompositeSync(true);
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setVisualPaperScale(qreal scale) {
+    auto& doc = activeDoc();
+    doc.setVisualPaperCalibration(scale, doc.paperVisualStrength(), doc.paperVisualContrast(), doc.paperVisualBrightness());
+    m_deferredCompositeTimer.start(90);
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setVisualPaperStrength(qreal strength) {
+    auto& doc = activeDoc();
+    doc.setVisualPaperCalibration(doc.paperVisualScale(), strength, doc.paperVisualContrast(), doc.paperVisualBrightness());
+    m_deferredCompositeTimer.start(90);
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setVisualPaperContrast(qreal contrast) {
+    auto& doc = activeDoc();
+    doc.setVisualPaperCalibration(doc.paperVisualScale(), doc.paperVisualStrength(), contrast, doc.paperVisualBrightness());
+    m_deferredCompositeTimer.start(90);
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setVisualPaperBrightness(qreal brightness) {
+    auto& doc = activeDoc();
+    doc.setVisualPaperCalibration(doc.paperVisualScale(), doc.paperVisualStrength(), doc.paperVisualContrast(), brightness);
+    m_deferredCompositeTimer.start(90);
+    emit documentChanged();
 }
 
 void CanvasViewportItem::resetCamera() {
@@ -2100,7 +2427,7 @@ void CanvasViewportItem::emitActiveDocumentState(bool fullTextureUpload) {
     update();
 }
 
-void CanvasViewportItem::newDocumentTab(int widthPx, int heightPx, const QString& name, const QString& paperHex) {
+void CanvasViewportItem::newDocumentTab(int widthPx, int heightPx, const QString& name, const QString& paperHex, int paperSurfaceType) {
     m_flipbookPlaying = false;
     m_flipbookTimer.stop();
 
@@ -2113,8 +2440,9 @@ void CanvasViewportItem::newDocumentTab(int widthPx, int heightPx, const QString
     const QString docTitle = name.trimmed().isEmpty()
         ? QStringLiteral("Lienzo %1").arg(static_cast<int>(m_tabs.size()) + 1)
         : name.trimmed();
+    const PaperSurfaceType initSurf = static_cast<PaperSurfaceType>(std::clamp(paperSurfaceType, 0, 5));
     tab.doc = std::make_shared<CanvasDocument>(widthPx, heightPx, docTitle.toStdString());
-    tab.doc->newDocument(widthPx, heightPx, docTitle.toStdString(), paper);
+    tab.doc->newDocument(widthPx, heightPx, docTitle.toStdString(), paper, initSurf);
     tab.ruler.anchorX = tab.doc->widthPx() * 0.5;
     tab.ruler.anchorY = tab.doc->heightPx() * 0.5;
     tab.doc->setRulerSpec(tab.ruler);
@@ -2387,14 +2715,14 @@ bool CanvasViewportItem::openVaultFile(const QString& filePath) {
     return true;
 }
 
-bool CanvasViewportItem::createVaultProject(int widthPx, int heightPx, const QString& name, const QString& paperHex) {
+bool CanvasViewportItem::createVaultProject(int widthPx, int heightPx, const QString& name, const QString& paperHex, int paperSurfaceType) {
     QString cleanName = name.trimmed();
     if (cleanName.isEmpty()) cleanName = QStringLiteral("Boceto_%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("HHmmss")));
     QString safeFile = cleanName;
     safeFile.replace('/', '_').replace('\\', '_').replace(':', '_');
     const QString fullPath = m_vaultFolderPath + QStringLiteral("/") + safeFile + QStringLiteral(".canvas");
 
-    newDocumentTab(widthPx, heightPx, cleanName, paperHex);
+    newDocumentTab(widthPx, heightPx, cleanName, paperHex, paperSurfaceType);
     const bool saved = activeDoc().saveAsAtomic(fullPath.toStdString());
     scanVaultDirectory();
     emit vaultChanged();

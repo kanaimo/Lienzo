@@ -206,6 +206,7 @@ struct BrushPreset {
     ResponseCurve velocityToSize{false, 0.0, 2000.0, 1.0, 1.0, 0.7, false};
 
     ColorRGBA8 color{24, 28, 36, 255};
+    bool hasPresetColor = false;
     std::vector<std::string> unsupportedParams;
     std::vector<std::string> approximatedParams;
 
@@ -218,7 +219,69 @@ struct BrushPreset {
     std::vector<DynamicBinding> dynamicBindings;
     std::vector<RawParamRecord> rawSourceParams;
     std::vector<ParamCompatibilityEntry> paramAudit;
+    std::shared_ptr<const BrushPreset> importedDefaults;
 };
+
+inline void captureBrushDefaults(BrushPreset& p) {
+    auto snap = std::make_shared<BrushPreset>(p);
+    snap->customTipAlpha.clear();
+    snap->dualTipAlpha.clear();
+    snap->customGrainAlpha.clear();
+    snap->originalPrimaryTipResource.reset();
+    snap->originalDualTipResource.reset();
+    snap->originalGrainResource.reset();
+    snap->rawSourceParams.clear();
+    snap->paramAudit.clear();
+    snap->importedDefaults.reset();
+    p.importedDefaults = std::move(snap);
+}
+
+inline bool restoreBrushDefaults(BrushPreset& p) {
+    if (!p.importedDefaults) {
+        return false;
+    }
+    const std::string keepId = p.id;
+    const std::string keepName = p.name;
+    const std::string keepCategory = p.category;
+    const int keepCustomTipW = p.customTipWidth;
+    const int keepCustomTipH = p.customTipHeight;
+    auto keepCustomTipAlpha = std::move(p.customTipAlpha);
+    const int keepDualTipW = p.dualTipWidth;
+    const int keepDualTipH = p.dualTipHeight;
+    auto keepDualTipAlpha = std::move(p.dualTipAlpha);
+    const int keepCustomGrainW = p.customGrainWidth;
+    const int keepCustomGrainH = p.customGrainHeight;
+    auto keepCustomGrainAlpha = std::move(p.customGrainAlpha);
+    auto keepOrigPrimary = std::move(p.originalPrimaryTipResource);
+    auto keepOrigDual = std::move(p.originalDualTipResource);
+    auto keepOrigGrain = std::move(p.originalGrainResource);
+    auto keepProvenance = std::move(p.provenance);
+    auto keepRawSource = std::move(p.rawSourceParams);
+    auto keepAudit = std::move(p.paramAudit);
+    auto keepDefaults = p.importedDefaults;
+
+    p = *keepDefaults;
+    p.id = keepId;
+    p.name = keepName;
+    p.category = keepCategory;
+    p.customTipWidth = keepCustomTipW;
+    p.customTipHeight = keepCustomTipH;
+    p.customTipAlpha = std::move(keepCustomTipAlpha);
+    p.dualTipWidth = keepDualTipW;
+    p.dualTipHeight = keepDualTipH;
+    p.dualTipAlpha = std::move(keepDualTipAlpha);
+    p.customGrainWidth = keepCustomGrainW;
+    p.customGrainHeight = keepCustomGrainH;
+    p.customGrainAlpha = std::move(keepCustomGrainAlpha);
+    p.originalPrimaryTipResource = std::move(keepOrigPrimary);
+    p.originalDualTipResource = std::move(keepOrigDual);
+    p.originalGrainResource = std::move(keepOrigGrain);
+    p.provenance = std::move(keepProvenance);
+    p.rawSourceParams = std::move(keepRawSource);
+    p.paramAudit = std::move(keepAudit);
+    p.importedDefaults = std::move(keepDefaults);
+    return true;
+}
 
 struct PresetCompatibilityReport {
     bool success = true;

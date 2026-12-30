@@ -50,13 +50,24 @@ class CanvasViewportItem : public QQuickItem {
     Q_PROPERTY(QVariantList pendingImportBatch READ pendingImportBatch NOTIFY pendingImportBatchChanged)
     Q_PROPERTY(QString pendingImportGroup READ pendingImportGroup NOTIFY pendingImportBatchChanged)
 
-    // Papel y Superficie Física anclada al documento (Doc 05)
+    // Papel y Superficie Física anclada al documento (Doc 05 + Plan C Complemento)
     Q_PROPERTY(int paperSurfaceType READ paperSurfaceType NOTIFY documentChanged)
     Q_PROPERTY(qreal paperGrainScale READ paperGrainScale NOTIFY documentChanged)
     Q_PROPERTY(qreal paperGrainStrength READ paperGrainStrength NOTIFY documentChanged)
     Q_PROPERTY(qreal paperContrast READ paperContrast NOTIFY documentChanged)
     Q_PROPERTY(qreal paperBrightness READ paperBrightness NOTIFY documentChanged)
     Q_PROPERTY(bool paperVisible READ paperVisible NOTIFY layersChanged)
+    Q_PROPERTY(bool physicalSupportLocked READ physicalSupportLocked NOTIFY documentChanged)
+    Q_PROPERTY(QString customSurfaceName READ customSurfaceName NOTIFY documentChanged)
+    Q_PROPERTY(bool customSurfaceApproximated READ customSurfaceApproximated NOTIFY documentChanged)
+
+    // Apariencia visual del papel (separada de la física del soporte)
+    Q_PROPERTY(bool paperVisualEnabled READ paperVisualEnabled NOTIFY documentChanged)
+    Q_PROPERTY(QString paperVisualSurfaceKey READ paperVisualSurfaceKey NOTIFY documentChanged)
+    Q_PROPERTY(qreal paperVisualScale READ paperVisualScale NOTIFY documentChanged)
+    Q_PROPERTY(qreal paperVisualStrength READ paperVisualStrength NOTIFY documentChanged)
+    Q_PROPERTY(qreal paperVisualContrast READ paperVisualContrast NOTIFY documentChanged)
+    Q_PROPERTY(qreal paperVisualBrightness READ paperVisualBrightness NOTIFY documentChanged)
 
     // Reglas y geometría (Doc 06)
     Q_PROPERTY(int rulerType READ rulerType WRITE setRulerType NOTIFY rulerChanged)
@@ -175,19 +186,37 @@ public:
     Q_INVOKABLE void attachBrushPreview(QObject* previewObj);
     Q_INVOKABLE void showActiveBrushReport();
 
-    // Papel y Superficie (Doc 05)
+    // Papel y Superficie (Doc 05 + Plan C Complemento)
     int paperSurfaceType() const noexcept;
     qreal paperGrainScale() const noexcept;
     qreal paperGrainStrength() const noexcept;
     qreal paperContrast() const noexcept;
     qreal paperBrightness() const noexcept;
     bool paperVisible() const noexcept;
+    bool physicalSupportLocked() const noexcept;
+    QString customSurfaceName() const;
+    bool customSurfaceApproximated() const noexcept;
+    bool paperVisualEnabled() const noexcept;
+    QString paperVisualSurfaceKey() const;
+    qreal paperVisualScale() const noexcept;
+    qreal paperVisualStrength() const noexcept;
+    qreal paperVisualContrast() const noexcept;
+    qreal paperVisualBrightness() const noexcept;
+
     Q_INVOKABLE void setPaperSurface(int type);
     Q_INVOKABLE void setPaperGrainScale(qreal scale);
     Q_INVOKABLE void setPaperGrainStrength(qreal strength);
     Q_INVOKABLE void setPaperContrast(qreal contrast);
     Q_INVOKABLE void setPaperBrightness(qreal brightness);
+    Q_INVOKABLE bool importCustomPaperImageWithDialog(bool makeSeamless = true);
+    Q_INVOKABLE bool clearCustomPaperTexture();
     Q_INVOKABLE void togglePaperVisible();
+    Q_INVOKABLE void setVisualPaperEnabled(bool enabled);
+    Q_INVOKABLE void setVisualPaperSurfaceKey(const QString& key);
+    Q_INVOKABLE void setVisualPaperScale(qreal scale);
+    Q_INVOKABLE void setVisualPaperStrength(qreal strength);
+    Q_INVOKABLE void setVisualPaperContrast(qreal contrast);
+    Q_INVOKABLE void setVisualPaperBrightness(qreal brightness);
 
     // Reglas geométricas (Doc 06)
     int rulerType() const noexcept;
@@ -209,14 +238,14 @@ public:
     QString vaultSearchQuery() const { return m_vaultSearchQuery; }
     QVariantList vaultFilesModel() const;
 
-    Q_INVOKABLE void newDocumentTab(int widthPx, int heightPx, const QString& name, const QString& paperHex = QStringLiteral("#F6F4EE"));
+    Q_INVOKABLE void newDocumentTab(int widthPx, int heightPx, const QString& name, const QString& paperHex = QStringLiteral("#F6F4EE"), int paperSurfaceType = 0);
     Q_INVOKABLE void switchTab(int index);
     Q_INVOKABLE void closeTab(int index);
     Q_INVOKABLE void setVaultSearchQuery(const QString& q);
     Q_INVOKABLE void refreshVaultFiles();
     Q_INVOKABLE void pickVaultFolder();
     Q_INVOKABLE bool openVaultFile(const QString& filePath);
-    Q_INVOKABLE bool createVaultProject(int widthPx, int heightPx, const QString& name, const QString& paperHex = QStringLiteral("#F6F4EE"));
+    Q_INVOKABLE bool createVaultProject(int widthPx, int heightPx, const QString& name, const QString& paperHex = QStringLiteral("#F6F4EE"), int paperSurfaceType = 0);
     Q_INVOKABLE void toggleProjectPinned(const QString& filePath);
     Q_INVOKABLE void cycleProjectCategory(const QString& filePath);
     Q_INVOKABLE void moveProjectVirtualOrder(const QString& filePath, int delta);
