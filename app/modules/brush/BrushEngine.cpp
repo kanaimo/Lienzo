@@ -97,6 +97,130 @@ void BrushEngine::bakeTipBitmaps() {
             m_chalkTip[idx] = clamp01(chalkBody * chalkCrumb);
         }
     }
+    buildMipPyramid(m_graphiteTip.data(), kTipBitmapDim, kTipBitmapDim, m_graphiteMips);
+    buildMipPyramid(m_bristleTip.data(), kTipBitmapDim, kTipBitmapDim, m_bristleMips);
+    buildMipPyramid(m_charcoalTip.data(), kTipBitmapDim, kTipBitmapDim, m_charcoalMips);
+    buildMipPyramid(m_chalkTip.data(), kTipBitmapDim, kTipBitmapDim, m_chalkMips);
+}
+
+void BrushEngine::buildMipPyramid(const float* src, int w, int h, TipMipPyramid& out) {
+    out.clear();
+    if (!src || w <= 0 || h <= 0) return;
+
+    TipMipLevel lvl0{};
+    lvl0.width = w;
+    lvl0.height = h;
+    lvl0.alpha.assign(src, src + static_cast<std::size_t>(w * h));
+    out.levels.push_back(std::move(lvl0));
+
+    while (out.levels.back().width > 8 || out.levels.back().height > 8) {
+        const auto& prev = out.levels.back();
+        const int nw = std::max(1, prev.width / 2);
+        const int nh = std::max(1, prev.height / 2);
+        TipMipLevel next{};
+        next.width = nw;
+        next.height = nh;
+        next.alpha.assign(static_cast<std::size_t>(nw * nh), 0.0f);
+
+        for (int y = 0; y < nh; ++y) {
+            const int sy0 = y * 2;
+            const int sy1 = std::min(prev.height - 1, sy0 + 1);
+            for (int x = 0; x < nw; ++x) {
+                const int sx0 = x * 2;
+                const int sx1 = std::min(prev.width - 1, sx0 + 1);
+                const float v00 = prev.alpha[static_cast<std::size_t>(sy0 * prev.width + sx0)];
+                const float v10 = prev.alpha[static_cast<std::size_t>(sy0 * prev.width + sx1)];
+                const float v01 = prev.alpha[static_cast<std::size_t>(sy1 * prev.width + sx0)];
+                const float v11 = prev.alpha[static_cast<std::size_t>(sy1 * prev.width + sx1)];
+                next.alpha[static_cast<std::size_t>(y * nw + x)] = 0.25f * (v00 + v10 + v01 + v11);
+            }
+        }
+        out.levels.push_back(std::move(next));
+        if (nw <= 1 && nh <= 1) break;
+    }
+}
+
+float BrushEngine::sampleMipPyramid(const TipMipPyramid& pyr,
+                                    float u,
+                                    float v,
+                                    float renderWidthPx,
+                                    float renderHeightPx,
+                                    bool flipX,
+                                    bool flipY) noexcept {
+    if (pyr.empty()) return 0.0f;
+    if (flipX) u = -u;
+    if (flipY) v = -v;
+
+    auto sampleLevel = [](const TipMipLevel& lvl, float lu, float lv) noexcept -> float {
+        const int cw = lvl.width;
+        const int ch = lvl.height;
+        const float fx = (lu + 1.0f) * 0.5f * static_cast<float>(cw) - 0.5f;
+        const float fy = (lv + 1.0f) * 0.5f * static_cast<float>(ch) - 0.5f;
+        if (fx <= -1.0f || fy <= -1.0f || fx >= static_cast<float>(cw) || fy >= static_cast<float>(ch)) {
+            return 0.0f;
+        }
+        const int x0 = static_cast<int>(std::floor(fx));
+        const int y0 = static_cast<int>(std::floor(fy));
+        const float tx = fx - static_cast<float>(x0);
+        const float ty = fy - static_cast<float>(y0);
+        auto fetch = [&](int x, int y) noexcept -> float {
+            if (x < 0 || y < 0 || x >= cw || y >= ch) return 0.0f;
+            return lvl.alpha[static_cast<std::size_t>(y * cw + x)];
+        };
+        const float v00 = fetch(x0, y0);
+        const float v10 = fetch(x0 + 1, y0);
+        const float v01 = fetch(x0, y0 + 1);
+        const float v11 = fetch(x0 + 1, y0 + 1);
+        const float a = v00 + (v10 - v00) * tx;
+        const float b = v01 + (v11 - v01) * tx;
+        return clamp01(a + (b - a) * ty);
+    };
+
+    if (pyr.levels.size() <= 1 || (renderWidthPx <= 0.0f && renderHeightPx <= 0.0f)) {
+        return sampleLevel(pyr.levels[0], u, v);
+    }
+
+    const auto& base = pyr.levels[0];
+    const float sx = (renderWidthPx > 0.0f) ? (static_cast<float>(base.width) / std::max(1.0f, renderWidthPx)) : 1.0f;
+    const float sy = (renderHeightPx > 0.0f) ? (static_cast<float>(base.height) / std::max(1.0f, renderHeightPx)) : 1.0f;
+    const float scale = std::max(sx, sy);
+    if (scale <= 1.0f) {
+        return sampleLevel(base, u, v);
+    }
+
+    const float maxLod = static_cast<float>(pyr.levels.size() - 1);
+    const float lod = std::clamp(std::log2(scale), 0.0f, maxLod);
+    const int i0 = static_cast<int>(std::floor(lod));
+    const int i1 = std::min(static_cast<int>(pyr.levels.size() - 1), i0 + 1);
+    const float t = lod - static_cast<float>(i0);
+    const float s0 = sampleLevel(pyr.levels[static_cast<std::size_t>(i0)], u, v);
+    if (i0 == i1 || t <= 1e-4f) return s0;
+    const float s1 = sampleLevel(pyr.levels[static_cast<std::size_t>(i1)], u, v);
+    return clamp01(s0 + (s1 - s0) * t);
+}
+
+void BrushEngine::rebuildCustomTipMips() {
+    if (m_preset.customTipWidth > 0 &&
+        m_preset.customTipHeight > 0 &&
+        m_preset.customTipAlpha.size() >= static_cast<std::size_t>(m_preset.customTipWidth * m_preset.customTipHeight)) {
+        buildMipPyramid(m_preset.customTipAlpha.data(),
+                        m_preset.customTipWidth,
+                        m_preset.customTipHeight,
+                        m_customTipMips);
+    } else {
+        m_customTipMips.clear();
+    }
+
+    if (m_preset.dualTipWidth > 0 &&
+        m_preset.dualTipHeight > 0 &&
+        m_preset.dualTipAlpha.size() >= static_cast<std::size_t>(m_preset.dualTipWidth * m_preset.dualTipHeight)) {
+        buildMipPyramid(m_preset.dualTipAlpha.data(),
+                        m_preset.dualTipWidth,
+                        m_preset.dualTipHeight,
+                        m_dualTipMips);
+    } else {
+        m_dualTipMips.clear();
+    }
 }
 
 void BrushEngine::rebuildRadialLut(float hardness) {
@@ -397,6 +521,7 @@ PresetCompatibilityReport BrushEngine::buildCompatibilityReport(
 void BrushEngine::setPreset(const BrushPreset& preset) {
     m_preset = preset;
     rebuildRadialLut(static_cast<float>(m_preset.hardness));
+    rebuildCustomTipMips();
 }
 
 void BrushEngine::setPaperSurface(const SurfaceSystem* surface,
@@ -424,6 +549,36 @@ double BrushEngine::nextUnitRand() noexcept {
     return static_cast<double>(nextRng() & 0xFFFFu) / 65535.0;
 }
 
+NormalizedInputSample BrushEngine::interpolateSample(const NormalizedInputSample& a,
+                                                      const NormalizedInputSample& b,
+                                                      double t) noexcept {
+    const double u = clamp01(t);
+    NormalizedInputSample out = b;
+    out.docX = a.docX + (b.docX - a.docX) * u;
+    out.docY = a.docY + (b.docY - a.docY) * u;
+    out.speedPxPerSec = a.speedPxPerSec + (b.speedPxPerSec - a.speedPxPerSec) * u;
+    out.timestampUs = a.timestampUs + static_cast<std::int64_t>((b.timestampUs - a.timestampUs) * u);
+
+    if (a.pressure.has_value() && b.pressure.has_value()) {
+        out.pressure = *a.pressure + (*b.pressure - *a.pressure) * u;
+    } else if (b.pressure.has_value()) {
+        out.pressure = b.pressure;
+    } else {
+        out.pressure = a.pressure;
+    }
+    if (a.tiltXDeg.has_value() && b.tiltXDeg.has_value()) {
+        out.tiltXDeg = *a.tiltXDeg + (*b.tiltXDeg - *a.tiltXDeg) * u;
+    }
+    if (a.tiltYDeg.has_value() && b.tiltYDeg.has_value()) {
+        out.tiltYDeg = *a.tiltYDeg + (*b.tiltYDeg - *a.tiltYDeg) * u;
+    }
+    if (a.twistDeg.has_value() && b.twistDeg.has_value()) {
+        double dTw = std::fmod(*b.twistDeg - *a.twistDeg + 540.0, 360.0) - 180.0;
+        out.twistDeg = *a.twistDeg + dTw * u;
+    }
+    return out;
+}
+
 BrushEngine::EvalDabParams BrushEngine::evaluateSample(const NormalizedInputSample& s, double dirAngleRad) {
     EvalDabParams out{};
     const double p = s.pressure.has_value() ? *s.pressure : 1.0;
@@ -447,36 +602,41 @@ BrushEngine::EvalDabParams BrushEngine::evaluateSample(const NormalizedInputSamp
     }
     if (m_preset.sizeJitter > 0.001) {
         const double r = nextUnitRand() * 2.0 - 1.0;
-        sizeScale *= std::max(0.25, 1.0 + r * m_preset.sizeJitter);
+        sizeScale *= std::max(0.18, 1.0 + r * m_preset.sizeJitter);
     }
 
     out.diameterPx = std::max(1.0, m_preset.baseSizePx * sizeScale);
 
-    // Aspecto elíptico: parte del preset base y puede aplanarse con tilt
+    // Aspecto elíptico: parte del preset base, con variación de redondez por huella y tilt
     double aspect = std::clamp(m_preset.aspectRatio, 0.12, 1.0);
+    if (m_preset.roundnessJitter > 0.001) {
+        const double minR = std::clamp(m_preset.minRoundness, 0.08, aspect);
+        const double jr = nextUnitRand() * std::clamp(m_preset.roundnessJitter, 0.0, 1.0);
+        aspect = aspect - (aspect - minR) * jr;
+    }
     if (hasTilt && m_preset.tiltToAspect > 0.001) {
         const double tiltNorm = clamp01(tiltMag / 60.0);
-        aspect = std::clamp(aspect * (1.0 - tiltNorm * m_preset.tiltToAspect * 0.65), 0.18, 1.0);
+        aspect = std::clamp(aspect * (1.0 - tiltNorm * m_preset.tiltToAspect * 0.65), 0.14, 1.0);
     }
-    out.aspectRatio = aspect;
+    out.aspectRatio = std::clamp(aspect, 0.12, 1.0);
 
     double opJitterMul = 1.0;
     if (m_preset.opacityJitter > 0.001) {
-        opJitterMul = std::max(0.2, 1.0 - nextUnitRand() * m_preset.opacityJitter);
+        opJitterMul = std::max(0.15, 1.0 - nextUnitRand() * m_preset.opacityJitter);
     }
     out.opacity = clamp01(m_preset.opacity * m_preset.pressureToOpacity.evaluate(p) * opJitterMul);
     out.flow = clamp01(m_preset.flow * m_preset.pressureToFlow.evaluate(p));
     out.spacingPx = std::max(0.5, out.diameterPx * std::max(0.03, m_preset.spacingRatio));
 
+    const double baseRad = m_preset.angleDeg * kPi / 180.0;
     if (m_preset.followStrokeDirection) {
-        out.angleRad = dirAngleRad;
+        out.angleRad = dirAngleRad + baseRad;
     } else if (hasTilt && tiltMag > 3.0 && m_preset.tiltToAngle > 0.05) {
-        const double baseRad = m_preset.angleDeg * kPi / 180.0;
         out.angleRad = baseRad + (tiltAzimuth - baseRad) * clamp01(m_preset.tiltToAngle);
     } else if (s.twistDeg.has_value()) {
-        out.angleRad = (*s.twistDeg) * kPi / 180.0;
+        out.angleRad = (*s.twistDeg) * kPi / 180.0 + baseRad;
     } else {
-        out.angleRad = m_preset.angleDeg * kPi / 180.0;
+        out.angleRad = baseRad;
     }
 
     if (m_preset.rotationJitter > 0.001) {
@@ -484,12 +644,33 @@ BrushEngine::EvalDabParams BrushEngine::evaluateSample(const NormalizedInputSamp
         out.angleRad += jr;
     }
 
-    if (m_preset.scatterRatio > 0.0) {
-        const double r1 = nextUnitRand() * 2.0 - 1.0;
-        const double r2 = nextUnitRand() * 2.0 - 1.0;
+    out.flipX = m_preset.tipFlipX ^ (m_preset.randomFlipX && nextUnitRand() < 0.5);
+    out.flipY = m_preset.tipFlipY ^ (m_preset.randomFlipY && nextUnitRand() < 0.5);
+
+    if (m_preset.scatterRatio > 0.001) {
         const double maxOffset = out.diameterPx * m_preset.scatterRatio;
-        out.scatterOffsetX = r1 * maxOffset;
-        out.scatterOffsetY = r2 * maxOffset;
+        const double rPerp = (nextUnitRand() * 2.0 - 1.0) * maxOffset;
+        const double dirSin = std::sin(dirAngleRad);
+        const double dirCos = std::cos(dirAngleRad);
+        if (m_preset.scatterBothAxes) {
+            const double rPar = (nextUnitRand() * 2.0 - 1.0) * maxOffset;
+            out.scatterOffsetX = rPar * dirCos - rPerp * dirSin;
+            out.scatterOffsetY = rPar * dirSin + rPerp * dirCos;
+        } else {
+            out.scatterOffsetX = -rPerp * dirSin;
+            out.scatterOffsetY = rPerp * dirCos;
+        }
+    }
+
+    if (m_preset.grainMode == GrainMode::Rolling) {
+        const double tileSpan = std::max(32.0, static_cast<double>(
+            m_preset.customGrainWidth > 0 ? m_preset.customGrainWidth : 128));
+        out.grainOffsetX = nextUnitRand() * tileSpan;
+        out.grainOffsetY = nextUnitRand() * tileSpan;
+    }
+    if (m_preset.textureDepthJitter > 0.001) {
+        out.depthJitter01 = static_cast<float>(
+            (nextUnitRand() * 2.0 - 1.0) * std::clamp(m_preset.textureDepthJitter, 0.0, 1.0));
     }
     return out;
 }
@@ -505,57 +686,33 @@ float BrushEngine::sampleRadialLut(float rSq) const noexcept {
            (m_radialLut[static_cast<std::size_t>(i1)] - m_radialLut[static_cast<std::size_t>(i0)]) * t;
 }
 
-float BrushEngine::sampleBitmapTip(TipKind kind, float u, float v) const noexcept {
-    if (kind == TipKind::CustomBitmap &&
-        m_preset.customTipWidth > 0 &&
-        m_preset.customTipHeight > 0 &&
-        m_preset.customTipAlpha.size() >= static_cast<std::size_t>(m_preset.customTipWidth * m_preset.customTipHeight)) {
-        const int cw = m_preset.customTipWidth;
-        const int ch = m_preset.customTipHeight;
-        const float fx = clamp01((u + 1.0f) * 0.5f) * static_cast<float>(cw - 1);
-        const float fy = clamp01((v + 1.0f) * 0.5f) * static_cast<float>(ch - 1);
-        const int x0 = static_cast<int>(fx);
-        const int y0 = static_cast<int>(fy);
-        const int x1 = std::min(cw - 1, x0 + 1);
-        const int y1 = std::min(ch - 1, y0 + 1);
-        const float tx = fx - static_cast<float>(x0);
-        const float ty = fy - static_cast<float>(y0);
-        const float v00 = m_preset.customTipAlpha[static_cast<std::size_t>(y0 * cw + x0)];
-        const float v10 = m_preset.customTipAlpha[static_cast<std::size_t>(y0 * cw + x1)];
-        const float v01 = m_preset.customTipAlpha[static_cast<std::size_t>(y1 * cw + x0)];
-        const float v11 = m_preset.customTipAlpha[static_cast<std::size_t>(y1 * cw + x1)];
-        const float a = v00 + (v10 - v00) * tx;
-        const float b = v01 + (v11 - v01) * tx;
-        return a + (b - a) * ty;
+float BrushEngine::sampleBitmapTip(TipKind kind,
+                                   float u,
+                                   float v,
+                                   bool flipX,
+                                   bool flipY,
+                                   float renderWidthPx,
+                                   float renderHeightPx) const noexcept {
+    if (kind == TipKind::CustomBitmap) {
+        if (!m_customTipMips.empty()) {
+            return sampleMipPyramid(m_customTipMips, u, v, renderWidthPx, renderHeightPx, flipX, flipY);
+        }
+        return 0.0f;
     }
 
-    const float fx = clamp01((u + 1.0f) * 0.5f) * static_cast<float>(kTipBitmapDim - 1);
-    const float fy = clamp01((v + 1.0f) * 0.5f) * static_cast<float>(kTipBitmapDim - 1);
-    const int x0 = static_cast<int>(fx);
-    const int y0 = static_cast<int>(fy);
-    const int x1 = std::min(kTipBitmapDim - 1, x0 + 1);
-    const int y1 = std::min(kTipBitmapDim - 1, y0 + 1);
-    const float tx = fx - static_cast<float>(x0);
-    const float ty = fy - static_cast<float>(y0);
-
-    const auto& buf = (kind == TipKind::BitmapGraphite)
-        ? m_graphiteTip
+    const TipMipPyramid& pyr = (kind == TipKind::BitmapGraphite)
+        ? m_graphiteMips
         : (kind == TipKind::BitmapCharcoal
-               ? m_charcoalTip
-               : (kind == TipKind::BitmapChalk ? m_chalkTip : m_bristleTip));
-    const float v00 = buf[static_cast<std::size_t>(y0 * kTipBitmapDim + x0)];
-    const float v10 = buf[static_cast<std::size_t>(y0 * kTipBitmapDim + x1)];
-    const float v01 = buf[static_cast<std::size_t>(y1 * kTipBitmapDim + x0)];
-    const float v11 = buf[static_cast<std::size_t>(y1 * kTipBitmapDim + x1)];
-    const float a = v00 + (v10 - v00) * tx;
-    const float b = v01 + (v11 - v01) * tx;
-    return a + (b - a) * ty;
+               ? m_charcoalMips
+               : (kind == TipKind::BitmapChalk ? m_chalkMips : m_bristleMips));
+    return sampleMipPyramid(pyr, u, v, renderWidthPx, renderHeightPx, flipX, flipY);
 }
 
-float BrushEngine::sampleIntrinsicBrushGrain(double docX,
-                                             double docY,
+float BrushEngine::sampleIntrinsicBrushGrain(double texX,
+                                             double texY,
                                              float rawMask,
-                                             float pressure01) const noexcept {
+                                             float pressure01,
+                                             float depthJitter01) const noexcept {
     const float ownStr = clamp01(static_cast<float>(m_preset.tipGrainStrength));
     const bool hasCustomTex = (m_preset.customGrainWidth > 0 &&
                                m_preset.customGrainHeight > 0 &&
@@ -571,8 +728,8 @@ float BrushEngine::sampleIntrinsicBrushGrain(double docX,
     if (hasCustomTex) {
         const int gw = m_preset.customGrainWidth;
         const int gh = m_preset.customGrainHeight;
-        const double sx = docX / ownScale;
-        const double sy = docY / ownScale;
+        const double sx = texX / ownScale;
+        const double sy = texY / ownScale;
         auto wrap = [](int v, int mod) noexcept -> int {
             const int r = v % mod;
             return (r < 0) ? (r + mod) : r;
@@ -591,27 +748,91 @@ float BrushEngine::sampleIntrinsicBrushGrain(double docX,
         const float v11 = m_preset.customGrainAlpha[static_cast<std::size_t>(y1 * gw + x1)];
         g = (v00 + (v10 - v00) * fx) * (1.0f - fy) + (v01 + (v11 - v01) * fx) * fy;
     } else {
-        const float sx = static_cast<float>(docX / ownScale) * 0.65f;
-        const float sy = static_cast<float>(docY / ownScale) * 0.65f;
+        const float sx = static_cast<float>(texX / ownScale) * 0.65f;
+        const float sy = static_cast<float>(texY / ownScale) * 0.65f;
         g = 0.58f * valueNoise2D(sx, sy) + 0.42f * valueNoise2D(sx * 2.4f + 31.0f, sy * 2.4f + 17.0f);
     }
 
     const float contrast = static_cast<float>(std::clamp(m_preset.tipGrainContrast, 0.25, 2.5));
-    const float gCal = clamp01((g - 0.5f) * contrast + 0.5f);
+    const float brightness = static_cast<float>(std::clamp(m_preset.tipGrainBrightness, -0.5, 0.5));
+    const float gCal = clamp01((g - 0.5f) * contrast + 0.5f + brightness);
+
+    const float baseDepth = clamp01(static_cast<float>(m_preset.textureDepth));
+    const float minDepth = clamp01(static_cast<float>(m_preset.textureMinDepth));
+    float effDepth = m_preset.texturePressureDepth
+        ? (minDepth + (baseDepth - minDepth) * clamp01(pressure01))
+        : baseDepth;
+    effDepth = clamp01(effDepth + depthJitter01 * 0.5f);
+
+    const bool soft = m_preset.softTexturing;
     const float pressFill = clamp01(0.25f + pressure01 * 0.45f);
-    const float cutoff = (1.0f - rawMask) * (1.0f - pressFill * 0.35f);
-    const float tooth = clamp01((gCal - cutoff) * 2.15f);
+    float texVal = rawMask;
+
+    switch (m_preset.textureBlendMode) {
+        case TextureBlendMode::Multiply: {
+            const float factor = (1.0f - effDepth) + effDepth * gCal;
+            texVal = rawMask * factor;
+            break;
+        }
+        case TextureBlendMode::Subtract: {
+            const float edgeFade = soft ? (0.35f + 0.65f * rawMask) : 1.0f;
+            texVal = clamp01(rawMask - (1.0f - gCal) * effDepth * edgeFade);
+            break;
+        }
+        case TextureBlendMode::LinearHeight: {
+            if (soft) {
+                // Transición suave estilo Krita 5.3 / Photoshop sin corte rígido de cuadrícula en bordes difusos
+                const float invBand = 1.0f / std::max(0.10f, 1.0f - effDepth * 0.78f);
+                const float lh = clamp01((rawMask * (1.0f + effDepth * 0.35f) - (1.0f - gCal) * effDepth) * invBand);
+                texVal = clamp01(rawMask + (lh - rawMask) * std::max(0.20f, effDepth));
+            } else {
+                texVal = clamp01((rawMask + gCal - 1.0f) * (1.0f + effDepth * 2.2f));
+            }
+            break;
+        }
+        case TextureBlendMode::Height: {
+            const float cutoff = (1.0f - rawMask) * (1.0f - pressFill * 0.35f);
+            const float slope = soft ? 1.35f : 2.15f;
+            const float tooth = clamp01((gCal - cutoff) * slope);
+            texVal = clamp01(rawMask * ((1.0f - effDepth) + effDepth * tooth));
+            break;
+        }
+        case TextureBlendMode::ColorBurn: {
+            const float denom = soft ? std::max(0.08f, gCal) : std::max(0.002f, gCal);
+            const float burned = (gCal <= 0.002f && !soft) ? 0.0f : clamp01(1.0f - (1.0f - rawMask) / denom);
+            texVal = rawMask + (burned - rawMask) * effDepth;
+            break;
+        }
+        case TextureBlendMode::Overlay: {
+            const float ov = (rawMask < 0.5f)
+                ? (2.0f * rawMask * gCal)
+                : (1.0f - 2.0f * (1.0f - rawMask) * (1.0f - gCal));
+            texVal = rawMask + (clamp01(ov) - rawMask) * effDepth;
+            break;
+        }
+        case TextureBlendMode::ColorDodge: {
+            const float invG = 1.0f - gCal;
+            const float denom = soft ? std::max(0.08f, invG) : std::max(0.002f, invG);
+            const float dodged = (invG <= 0.002f && !soft) ? 1.0f : clamp01(rawMask / denom);
+            texVal = rawMask + (dodged - rawMask) * effDepth;
+            break;
+        }
+    }
+
     const float effStr = hasCustomTex ? std::max(ownStr, 0.45f) : ownStr;
-    return clamp01(rawMask * ((1.0f - effStr) + effStr * tooth));
+    return clamp01(rawMask + (texVal - rawMask) * effStr);
 }
 
 float BrushEngine::sampleGrainAtDoc(double docX,
                                     double docY,
+                                    double texX,
+                                    double texY,
                                     float rawMask,
                                     float pressure01,
+                                    float depthJitter01,
                                     float* outToothCeiling) const noexcept {
-    // Capa 1 (Textura propia del pincel): tiza, crayón, grafito o patrón embebido (.kpp/.abr)
-    float mask = sampleIntrinsicBrushGrain(docX, docY, rawMask, pressure01);
+    // Capa 1 (Textura propia del pincel): tiza, crayón, grafito o patrón embebido (.kpp/.abr/.tpl)
+    float mask = sampleIntrinsicBrushGrain(texX, texY, rawMask, pressure01, depthJitter01);
 
     // Capa 2 (Textura universal del lienzo): se combina orgánicamente según canvasAbsorption
     PaperSurfaceType effectiveType = m_paperType;
@@ -628,7 +849,7 @@ float BrushEngine::sampleGrainAtDoc(double docX,
     } else {
         if (outToothCeiling) {
             if (m_preset.tipGrainStrength > 0.30) {
-                const float gMask = sampleIntrinsicBrushGrain(docX, docY, 0.72f, pressure01);
+                const float gMask = sampleIntrinsicBrushGrain(texX, texY, 0.72f, pressure01, depthJitter01);
                 *outToothCeiling = clamp01(0.32f + gMask * 0.72f);
             } else {
                 *outToothCeiling = 1.0f;
@@ -678,64 +899,214 @@ float BrushEngine::sampleGrainAtDoc(double docX,
     return mask;
 }
 
-void BrushEngine::spawnDualStamp(StrokePathState& pathState,
-                                 double cx,
-                                 double cy,
-                                 double primaryDiameterPx) {
+void BrushEngine::ensureTileScratch(TiledLayerSurface& surface,
+                                    int tc,
+                                    int tr,
+                                    int tileIdx,
+                                    StrokeTileScratch& scratch) {
+    if (scratch.active) return;
+    scratch.active = true;
+    scratch.col = tc;
+    scratch.row = tr;
+    scratch.beforeSnapshot = surface.shareTileSnapshot(tc, tr);
+    scratch.accumAlpha.fill(0.0f);
+    if (m_preset.dualBrushEnabled) {
+        if (scratch.dualMask.size() != kTilePixelCount) {
+            scratch.dualMask.assign(kTilePixelCount, 0.0f);
+        } else {
+            std::fill(scratch.dualMask.begin(), scratch.dualMask.end(), 0.0f);
+        }
+    }
+    m_touchedTileIndices.push_back(tileIdx);
+}
+
+void BrushEngine::writeCompositedPixel(std::uint8_t* tilePixels,
+                                       const std::uint8_t* base,
+                                       int idx,
+                                       float aSrc,
+                                       float srcR,
+                                       float srcG,
+                                       float srcB,
+                                       bool isEraser) noexcept {
+    const std::size_t off = static_cast<std::size_t>(idx) * 4ULL;
+    const float dstA = static_cast<float>(base[off + 3]) * (1.0f / 255.0f);
+    const float a = clamp01(aSrc);
+
+    if (isEraser) {
+        const float outA = dstA * (1.0f - a);
+        tilePixels[off + 0] = base[off + 0];
+        tilePixels[off + 1] = base[off + 1];
+        tilePixels[off + 2] = base[off + 2];
+        tilePixels[off + 3] = static_cast<std::uint8_t>(std::lround(outA * 255.0f));
+    } else if (dstA >= 0.999f) {
+        const float invA = 1.0f - a;
+        tilePixels[off + 0] = static_cast<std::uint8_t>(std::lround(base[off + 0] * invA + srcR * a));
+        tilePixels[off + 1] = static_cast<std::uint8_t>(std::lround(base[off + 1] * invA + srcG * a));
+        tilePixels[off + 2] = static_cast<std::uint8_t>(std::lround(base[off + 2] * invA + srcB * a));
+        tilePixels[off + 3] = 255;
+    } else if (dstA <= 0.001f) {
+        tilePixels[off + 0] = static_cast<std::uint8_t>(std::lround(srcR));
+        tilePixels[off + 1] = static_cast<std::uint8_t>(std::lround(srcG));
+        tilePixels[off + 2] = static_cast<std::uint8_t>(std::lround(srcB));
+        tilePixels[off + 3] = static_cast<std::uint8_t>(std::lround(a * 255.0f));
+    } else {
+        const float dstWeight = dstA * (1.0f - a);
+        const float outA = a + dstWeight;
+        const float invOut = (outA > 1e-5f) ? (1.0f / outA) : 0.0f;
+        tilePixels[off + 0] = static_cast<std::uint8_t>(std::lround((srcR * a + base[off + 0] * dstWeight) * invOut));
+        tilePixels[off + 1] = static_cast<std::uint8_t>(std::lround((srcG * a + base[off + 1] * dstWeight) * invOut));
+        tilePixels[off + 2] = static_cast<std::uint8_t>(std::lround((srcB * a + base[off + 2] * dstWeight) * invOut));
+        tilePixels[off + 3] = static_cast<std::uint8_t>(std::lround(clamp01(outA) * 255.0f));
+    }
+}
+
+void BrushEngine::stampDualDabToMask(TiledLayerSurface& surface,
+                                     double cx,
+                                     double cy,
+                                     double primaryDiameterPx,
+                                     double dirAngleRad) {
     if (!m_preset.dualBrushEnabled) return;
     const double dualRatio = std::clamp(m_preset.dualSizeRatio, 0.15, 6.0);
     const double dualDiam = std::max(2.0, primaryDiameterPx * dualRatio);
     const double dualRadius = dualDiam * 0.5;
     const double dualAspect = std::clamp(m_preset.dualAspectRatio, 0.12, 1.0);
+    const double dualRy = std::max(0.5, dualRadius * dualAspect);
     const double baseAngleRad = m_preset.dualAngleDeg * kPi / 180.0;
     const int count = std::clamp(m_preset.dualCount, 1, 6);
     const double maxScatter = dualDiam * std::clamp(m_preset.dualScatterRatio, 0.0, 2.0);
+    const bool isDualCustom = (m_preset.dualTipKind == TipKind::CustomBitmap);
+    const bool isEraser = m_preset.isEraser;
+    const float strokeOpF = static_cast<float>(clamp01(m_preset.opacity));
+    const float srcR = static_cast<float>(m_preset.color.r);
+    const float srcG = static_cast<float>(m_preset.color.g);
+    const float srcB = static_cast<float>(m_preset.color.b);
+    const int maxW = surface.widthPx() - 1;
+    const int maxH = surface.heightPx() - 1;
+    const double dirSin = std::sin(dirAngleRad);
+    const double dirCos = std::cos(dirAngleRad);
 
     for (int i = 0; i < count; ++i) {
-        DualStamp ds{};
-        const double ox = (maxScatter > 0.001) ? ((nextUnitRand() * 2.0 - 1.0) * maxScatter) : 0.0;
-        const double oy = (maxScatter > 0.001) ? ((nextUnitRand() * 2.0 - 1.0) * maxScatter) : 0.0;
-        ds.cx = cx + ox;
-        ds.cy = cy + oy;
-        ds.rxInv = 1.0f / static_cast<float>(dualRadius);
-        ds.ryInv = 1.0f / static_cast<float>(std::max(0.5, dualRadius * dualAspect));
-        const double angle = baseAngleRad + ((m_preset.dualScatterRatio > 0.01) ? (nextUnitRand() * 2.0 - 1.0) * 0.35 : 0.0);
-        ds.cosA = static_cast<float>(std::cos(-angle));
-        ds.sinA = static_cast<float>(std::sin(-angle));
-        ds.flipX = m_preset.dualFlipX;
-
-        if (pathState.dualStamps.size() >= 8) {
-            pathState.dualStamps.erase(pathState.dualStamps.begin());
+        double ox = 0.0;
+        double oy = 0.0;
+        if (maxScatter > 0.001) {
+            const double rPerp = (nextUnitRand() * 2.0 - 1.0) * maxScatter;
+            if (m_preset.dualBothAxes) {
+                const double rPar = (nextUnitRand() * 2.0 - 1.0) * maxScatter;
+                ox = rPar * dirCos - rPerp * dirSin;
+                oy = rPar * dirSin + rPerp * dirCos;
+            } else {
+                ox = -rPerp * dirSin;
+                oy = rPerp * dirCos;
+            }
         }
-        pathState.dualStamps.push_back(ds);
+        const double dcx = cx + ox;
+        const double dcy = cy + oy;
+        double angle = baseAngleRad;
+        if (m_preset.dualAngleJitter > 0.001) {
+            angle += (nextUnitRand() * 2.0 - 1.0) * kPi * std::clamp(m_preset.dualAngleJitter, 0.0, 1.0);
+        } else if (m_preset.dualScatterRatio > 0.01) {
+            angle += (nextUnitRand() * 2.0 - 1.0) * 0.35;
+        }
+        const float cosA = static_cast<float>(std::cos(-angle));
+        const float sinA = static_cast<float>(std::sin(-angle));
+        const float rxInv = 1.0f / static_cast<float>(dualRadius);
+        const float ryInv = 1.0f / static_cast<float>(dualRy);
+        const bool flipX = m_preset.dualFlipX ^ (m_preset.dualRandomFlipX && nextUnitRand() < 0.5);
+        const bool flipY = m_preset.dualRandomFlipY && nextUnitRand() < 0.5;
+
+        const double absC = std::abs(static_cast<double>(cosA));
+        const double absS = std::abs(static_cast<double>(sinA));
+        const double halfExtX = isDualCustom ? (absC * dualRadius + absS * dualRy) : dualRadius;
+        const double halfExtY = isDualCustom ? (absS * dualRadius + absC * dualRy) : dualRadius;
+
+        const int x0 = std::max(0, static_cast<int>(std::floor(dcx - halfExtX - 1.5)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(dcy - halfExtY - 1.5)));
+        const int x1 = std::min(maxW, static_cast<int>(std::ceil(dcx + halfExtX + 1.5)));
+        const int y1 = std::min(maxH, static_cast<int>(std::ceil(dcy + halfExtY + 1.5)));
+        if (x1 < x0 || y1 < y0) continue;
+
+        const int col0 = x0 / kTileSize;
+        const int col1 = x1 / kTileSize;
+        const int row0 = y0 / kTileSize;
+        const int row1 = y1 / kTileSize;
+
+        for (int tr = row0; tr <= row1; ++tr) {
+            for (int tc = col0; tc <= col1; ++tc) {
+                const int tileIdx = tr * m_surfaceCols + tc;
+                auto& scratch = m_strokeTiles[static_cast<std::size_t>(tileIdx)];
+                ensureTileScratch(surface, tc, tr, tileIdx, scratch);
+                if (scratch.dualMask.size() != kTilePixelCount) continue;
+
+                std::uint8_t* tilePixels = surface.mutableTilePixels(tc, tr);
+                const auto* base = scratch.beforeSnapshot ? scratch.beforeSnapshot->data() : nullptr;
+
+                const int tileOriginX = tc * kTileSize;
+                const int tileOriginY = tr * kTileSize;
+                const int lx0 = std::max(0, x0 - tileOriginX);
+                const int lx1 = std::min(kTileSize - 1, x1 - tileOriginX);
+                const int ly0 = std::max(0, y0 - tileOriginY);
+                const int ly1 = std::min(kTileSize - 1, y1 - tileOriginY);
+
+                const float fcx = static_cast<float>(dcx);
+                const float fcy = static_cast<float>(dcy);
+                bool anyComposited = false;
+
+                for (int ly = ly0; ly <= ly1; ++ly) {
+                    const int docY = tileOriginY + ly;
+                    const float py = static_cast<float>(docY) - fcy;
+                    const int rowBaseIdx = ly * kTileSize;
+                    for (int lx = lx0; lx <= lx1; ++lx) {
+                        const int docX = tileOriginX + lx;
+                        const float px = static_cast<float>(docX) - fcx;
+                        const float u = (px * cosA - py * sinA) * rxInv;
+                        const float v = (px * sinA + py * cosA) * ryInv;
+                        if (std::abs(u) > 1.08f || std::abs(v) > 1.08f) continue;
+                        if (!isDualCustom && (u * u + v * v) >= 1.0f) continue;
+
+                        const float d = sampleDualTipLocal(u,
+                                                           v,
+                                                           flipX,
+                                                           flipY,
+                                                           static_cast<float>(dualDiam),
+                                                           static_cast<float>(dualRy * 2.0));
+                        if (d <= 0.001f) continue;
+
+                        const int idx = rowBaseIdx + lx;
+                        const float prevD = scratch.dualMask[static_cast<std::size_t>(idx)];
+                        const float nextD = clamp01(prevD + d * (1.0f - prevD));
+                        if (nextD <= prevD + 1e-4f) continue;
+                        scratch.dualMask[static_cast<std::size_t>(idx)] = nextD;
+
+                        // Si el pincel principal ya depositó pigmento aquí, recomponer retroactivamente sin huecos
+                        const float primAcc = scratch.accumAlpha[static_cast<std::size_t>(idx)];
+                        if (primAcc > 1e-4f && tilePixels && base) {
+                            const float effAcc = combineDualMask(primAcc, nextD, m_preset.dualBrushMode);
+                            writeCompositedPixel(tilePixels, base, idx, effAcc * strokeOpF, srcR, srcG, srcB, isEraser);
+                            anyComposited = true;
+                        }
+                    }
+                }
+
+                if (anyComposited) {
+                    surface.markTileDirty(tc, tr, DirtyRect{lx0, ly0, lx1 - lx0 + 1, ly1 - ly0 + 1}, true);
+                }
+            }
+        }
     }
-    pathState.hasDualAnchor = true;
 }
 
-float BrushEngine::sampleDualTipLocal(float u, float v) const noexcept {
-    if (m_preset.dualTipKind == TipKind::CustomBitmap &&
-        m_preset.dualTipWidth > 0 &&
-        m_preset.dualTipHeight > 0 &&
-        m_preset.dualTipAlpha.size() >=
-            static_cast<std::size_t>(m_preset.dualTipWidth * m_preset.dualTipHeight)) {
-        const int cw = m_preset.dualTipWidth;
-        const int ch = m_preset.dualTipHeight;
-        const float fx = clamp01((u + 1.0f) * 0.5f) * static_cast<float>(cw - 1);
-        const float fy = clamp01((v + 1.0f) * 0.5f) * static_cast<float>(ch - 1);
-        const int x0 = static_cast<int>(fx);
-        const int y0 = static_cast<int>(fy);
-        const int x1 = std::min(cw - 1, x0 + 1);
-        const int y1 = std::min(ch - 1, y0 + 1);
-        const float tx = fx - static_cast<float>(x0);
-        const float ty = fy - static_cast<float>(y0);
-        const float v00 = m_preset.dualTipAlpha[static_cast<std::size_t>(y0 * cw + x0)];
-        const float v10 = m_preset.dualTipAlpha[static_cast<std::size_t>(y0 * cw + x1)];
-        const float v01 = m_preset.dualTipAlpha[static_cast<std::size_t>(y1 * cw + x0)];
-        const float v11 = m_preset.dualTipAlpha[static_cast<std::size_t>(y1 * cw + x1)];
-        const float a = v00 + (v10 - v00) * tx;
-        const float b = v01 + (v11 - v01) * tx;
-        return clamp01(a + (b - a) * ty);
+float BrushEngine::sampleDualTipLocal(float u,
+                                      float v,
+                                      bool flipX,
+                                      bool flipY,
+                                      float renderWidthPx,
+                                      float renderHeightPx) const noexcept {
+    if (m_preset.dualTipKind == TipKind::CustomBitmap && !m_dualTipMips.empty()) {
+        return sampleMipPyramid(m_dualTipMips, u, v, renderWidthPx, renderHeightPx, flipX, flipY);
     }
+
+    if (flipX) u = -u;
+    if (flipY) v = -v;
 
     if (m_preset.dualTipKind == TipKind::ProceduralCircle ||
         m_preset.dualTipKind == TipKind::ProceduralEllipse) {
@@ -748,29 +1119,7 @@ float BrushEngine::sampleDualTipLocal(float u, float v) const noexcept {
         return t * t * (3.0f - 2.0f * t);
     }
 
-    return sampleBitmapTip(m_preset.dualTipKind, u, v);
-}
-
-float BrushEngine::sampleDualMaskAtDoc(const StrokePathState& pathState,
-                                       double docX,
-                                       double docY) const noexcept {
-    if (!m_preset.dualBrushEnabled || pathState.dualStamps.empty()) {
-        return 1.0f;
-    }
-    float combined = 0.0f;
-    for (const auto& ds : pathState.dualStamps) {
-        const float px = static_cast<float>(docX - ds.cx);
-        const float py = static_cast<float>(docY - ds.cy);
-        float u = (px * ds.cosA - py * ds.sinA) * ds.rxInv;
-        const float v = (px * ds.sinA + py * ds.cosA) * ds.ryInv;
-        if (ds.flipX) u = -u;
-        if (std::abs(u) > 1.0f || std::abs(v) > 1.0f) continue;
-        if (m_preset.dualTipKind != TipKind::CustomBitmap && (u * u + v * v) >= 1.0f) continue;
-        const float s = sampleDualTipLocal(u, v);
-        if (s > combined) combined = s;
-        if (combined >= 0.999f) break;
-    }
-    return combined;
+    return sampleBitmapTip(m_preset.dualTipKind, u, v, false, false, renderWidthPx, renderHeightPx);
 }
 
 float BrushEngine::combineDualMask(float primaryMask, float dualMask, DualBrushMode mode) noexcept {
@@ -848,26 +1197,31 @@ void BrushEngine::beginStrokeMulti(TiledLayerSurface& surface,
         m_paths[i].distanceCarryPx = 0.0;
         m_paths[i].dualDistanceCarryPx = 0.0;
         m_paths[i].hasDualAnchor = false;
-        m_paths[i].dualStamps.clear();
+        m_paths[i].hasLastSample = true;
+        m_paths[i].lastSample = firstSample;
         m_paths[i].hasSmudgeColor = false;
 
-        const double t0 = nowUs();
-        const EvalDabParams params = evaluateSample(firstSample, m_paths[i].lastDirAngleRad);
-        const double t1 = nowUs();
-        if (m_preset.dualBrushEnabled) {
-            spawnDualStamp(m_paths[i], px, py, params.diameterPx);
-        }
-        stampDab(surface,
-                 m_paths[i],
-                 px + params.scatterOffsetX,
-                 py + params.scatterOffsetY,
-                 params,
-                 backdropSurface);
-        const double t2 = nowUs();
+        const int count = std::clamp(m_preset.scatterCount, 1, 8);
+        for (int c = 0; c < count; ++c) {
+            const double t0 = nowUs();
+            const EvalDabParams params = evaluateSample(firstSample, m_paths[i].lastDirAngleRad);
+            const double t1 = nowUs();
+            if (c == 0 && m_preset.dualBrushEnabled) {
+                stampDualDabToMask(surface, px, py, params.diameterPx, m_paths[i].lastDirAngleRad);
+                m_paths[i].hasDualAnchor = true;
+            }
+            stampDab(surface,
+                     m_paths[i],
+                     px + params.scatterOffsetX,
+                     py + params.scatterOffsetY,
+                     params,
+                     backdropSurface);
+            const double t2 = nowUs();
 
-        m_telemetry.dabsEmitted += 1;
-        m_telemetry.totalBrushEvalUs += (t1 - t0);
-        m_telemetry.totalRasterUs += (t2 - t1);
+            m_telemetry.dabsEmitted += 1;
+            m_telemetry.totalBrushEvalUs += (t1 - t0);
+            m_telemetry.totalRasterUs += (t2 - t1);
+        }
     }
     m_telemetry.samplesProcessed += 1;
 }
@@ -909,46 +1263,71 @@ void BrushEngine::continueStrokeMulti(TiledLayerSurface& surface,
         }
 
         const double t0 = nowUs();
-        const EvalDabParams params = evaluateSample(sample, ps.lastDirAngleRad);
-        const double t1 = nowUs();
-
-        const double step = params.spacingPx;
+        const NormalizedInputSample prevSample = ps.hasLastSample ? ps.lastSample : sample;
+        const int count = std::clamp(m_preset.scatterCount, 1, 8);
         double traveled = ps.distanceCarryPx;
+        double evalUs = 0.0;
+        double rasterUs = 0.0;
 
         if (segLen > 1e-5) {
             const double ux = dx / segLen;
             const double uy = dy / segLen;
-            const double dualStep = m_preset.dualBrushEnabled
-                ? std::max(2.0, params.diameterPx * std::clamp(m_preset.dualSizeRatio, 0.15, 6.0) *
-                                    std::clamp(m_preset.dualSpacingRatio, 0.08, 2.0))
-                : 0.0;
+            // Estimación inicial de paso (se actualiza con la presión interpolada de cada huella)
+            const EvalDabParams startRef = evaluateSample(prevSample, ps.lastDirAngleRad);
+            double step = startRef.spacingPx;
             int dabsInSeg = 0;
+
             while (traveled + step <= segLen && dabsInSeg < 512) {
                 traveled += step;
-                if (m_preset.dualBrushEnabled) {
-                    ps.dualDistanceCarryPx += step;
-                    if (!ps.hasDualAnchor || ps.dualDistanceCarryPx >= dualStep) {
-                        const double dpx = ps.lastX + ux * traveled;
-                        const double dpy = ps.lastY + uy * traveled;
-                        spawnDualStamp(ps, dpx, dpy, params.diameterPx);
-                        ps.dualDistanceCarryPx = std::fmod(ps.dualDistanceCarryPx, dualStep);
+                const double tSeg = clamp01(traveled / segLen);
+                const NormalizedInputSample interp = interpolateSample(prevSample, sample, tSeg);
+                const double anchorX = ps.lastX + ux * traveled;
+                const double anchorY = ps.lastY + uy * traveled;
+
+                double refDiam = startRef.diameterPx;
+                for (int c = 0; c < count; ++c) {
+                    const double e0 = nowUs();
+                    // Evaluación independiente POR CADA HUELLA (elimina el efecto "oruga" / sellos clonados)
+                    const EvalDabParams dabParams = evaluateSample(interp, ps.lastDirAngleRad);
+                    const double e1 = nowUs();
+                    evalUs += (e1 - e0);
+
+                    if (c == 0) {
+                        refDiam = dabParams.diameterPx;
+                        step = std::max(0.5, refDiam * std::max(0.03, m_preset.spacingRatio));
+                        if (m_preset.dualBrushEnabled) {
+                            const double dualStep = std::max(
+                                2.0,
+                                refDiam * std::clamp(m_preset.dualSizeRatio, 0.15, 6.0) *
+                                    std::clamp(m_preset.dualSpacingRatio, 0.08, 2.0));
+                            ps.dualDistanceCarryPx += step;
+                            if (!ps.hasDualAnchor || ps.dualDistanceCarryPx >= dualStep) {
+                                stampDualDabToMask(surface, anchorX, anchorY, refDiam, ps.lastDirAngleRad);
+                                ps.hasDualAnchor = true;
+                                ps.dualDistanceCarryPx = std::fmod(ps.dualDistanceCarryPx, dualStep);
+                            }
+                        }
                     }
+
+                    const double px = anchorX + dabParams.scatterOffsetX;
+                    const double py = anchorY + dabParams.scatterOffsetY;
+                    stampDab(surface, ps, px, py, dabParams, backdropSurface);
+                    const double r1 = nowUs();
+                    rasterUs += (r1 - e1);
+                    ++dabsThisSample;
                 }
-                const double px = ps.lastX + ux * traveled + params.scatterOffsetX;
-                const double py = ps.lastY + uy * traveled + params.scatterOffsetY;
-                stampDab(surface, ps, px, py, params, backdropSurface);
-                ++dabsThisSample;
                 ++dabsInSeg;
             }
-            ps.distanceCarryPx = (dabsInSeg >= 512) ? 0.0 : (traveled - segLen);
+            ps.distanceCarryPx = (dabsInSeg >= 512) ? 0.0 : std::clamp(traveled - segLen, -step * 2.0, 0.0);
         }
 
-        const double t2 = nowUs();
         ps.lastX = targetX;
         ps.lastY = targetY;
+        ps.lastSample = sample;
+        ps.hasLastSample = true;
 
-        m_telemetry.totalBrushEvalUs += (t1 - t0);
-        m_telemetry.totalRasterUs += (t2 - t1);
+        m_telemetry.totalBrushEvalUs += evalUs + (nowUs() - t0) * 0.0;
+        m_telemetry.totalRasterUs += rasterUs;
     }
 
     m_telemetry.samplesProcessed += 1;
@@ -1007,22 +1386,31 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
                                         double cx,
                                         double cy,
                                         const EvalDabParams& params) {
+    (void)pathState;
     const double radius = params.diameterPx * 0.5;
     if (radius < 0.25) return;
+
+    const double ry = std::max(0.35, radius * params.aspectRatio);
+    const float cosA = static_cast<float>(std::cos(-params.angleRad));
+    const float sinA = static_cast<float>(std::sin(-params.angleRad));
+    const bool isCustomBitmap = (m_preset.tipKind == TipKind::CustomBitmap);
+    // Para puntas rectangulares bitmap rotadas, expandir el bounding box para no recortar las 4 esquinas
+    const double absC = std::abs(static_cast<double>(cosA));
+    const double absS = std::abs(static_cast<double>(sinA));
+    const double halfExtX = isCustomBitmap ? (absC * radius + absS * ry) : radius;
+    const double halfExtY = isCustomBitmap ? (absS * radius + absC * ry) : radius;
 
     const int maxW = surface.widthPx() - 1;
     const int maxH = surface.heightPx() - 1;
 
-    const int x0 = std::max(0, static_cast<int>(std::floor(cx - radius - 1.0)));
-    const int y0 = std::max(0, static_cast<int>(std::floor(cy - radius - 1.0)));
-    const int x1 = std::min(maxW, static_cast<int>(std::ceil(cx + radius + 1.0)));
-    const int y1 = std::min(maxH, static_cast<int>(std::ceil(cy + radius + 1.0)));
+    const int x0 = std::max(0, static_cast<int>(std::floor(cx - halfExtX - 1.5)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(cy - halfExtY - 1.5)));
+    const int x1 = std::min(maxW, static_cast<int>(std::ceil(cx + halfExtX + 1.5)));
+    const int y1 = std::min(maxH, static_cast<int>(std::ceil(cy + halfExtY + 1.5)));
     if (x1 < x0 || y1 < y0) return;
 
     const float rxInv = 1.0f / static_cast<float>(radius);
-    const float ryInv = 1.0f / static_cast<float>(std::max(0.35, radius * params.aspectRatio));
-    const float cosA = static_cast<float>(std::cos(-params.angleRad));
-    const float sinA = static_cast<float>(std::sin(-params.angleRad));
+    const float ryInv = 1.0f / static_cast<float>(ry);
     const float flowF = static_cast<float>(params.flow);
     const float strokeOpF = static_cast<float>(params.opacity);
     const bool isProcedural = (m_preset.tipKind == TipKind::ProceduralCircle ||
@@ -1047,18 +1435,14 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
         for (int tc = col0; tc <= col1; ++tc) {
             const int tileIdx = tr * m_surfaceCols + tc;
             auto& scratch = m_strokeTiles[static_cast<std::size_t>(tileIdx)];
-            if (!scratch.active) {
-                scratch.active = true;
-                scratch.col = tc;
-                scratch.row = tr;
-                scratch.beforeSnapshot = surface.shareTileSnapshot(tc, tr);
-                scratch.accumAlpha.fill(0.0f);
-                m_touchedTileIndices.push_back(tileIdx);
-            }
+            ensureTileScratch(surface, tc, tr, tileIdx, scratch);
 
             std::uint8_t* tilePixels = surface.mutableTilePixels(tc, tr);
             if (!tilePixels || !scratch.beforeSnapshot) continue;
             const auto* base = scratch.beforeSnapshot->data();
+            const float* dualBuf = (m_preset.dualBrushEnabled && scratch.dualMask.size() == kTilePixelCount)
+                ? scratch.dualMask.data()
+                : nullptr;
 
             const int tileOriginX = tc * kTileSize;
             const int tileOriginY = tr * kTileSize;
@@ -1079,35 +1463,47 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
                     const float px = static_cast<float>(docX) - fcx;
                     float mask = 0.0f;
 
+                    float texU = 0.0f;
+                    float texV = 0.0f;
                     if (isCircularFast) {
                         const float rSq = (px * px + py * py) * (rxInv * rxInv);
                         if (rSq >= 1.0f) continue;
+                        texU = px * rxInv;
+                        texV = py * ryInv;
                         mask = sampleRadialLut(rSq);
                     } else {
                         const float u = (px * cosA - py * sinA) * rxInv;
                         const float v = (px * sinA + py * cosA) * ryInv;
+                        texU = u;
+                        texV = v;
                         const float rSq = u * u + v * v;
                         if (isProcedural) {
                             if (rSq >= 1.0f) continue;
                             mask = sampleRadialLut(rSq);
                         } else {
                             if (m_preset.tipKind != TipKind::CustomBitmap && rSq >= 1.0f) continue;
-                            if (std::abs(u) > 1.0f || std::abs(v) > 1.0f) continue;
-                            mask = sampleBitmapTip(m_preset.tipKind, u, v);
+                            if (std::abs(u) > 1.08f || std::abs(v) > 1.08f) continue;
+                            mask = sampleBitmapTip(m_preset.tipKind,
+                                                   u,
+                                                   v,
+                                                   params.flipX,
+                                                   params.flipY,
+                                                   static_cast<float>(params.diameterPx),
+                                                   static_cast<float>(ry * 2.0));
                         }
                     }
 
                     if (mask <= 0.001f) continue;
 
-                    if (m_preset.dualBrushEnabled && !pathState.dualStamps.empty()) {
-                        const float dualMask = sampleDualMaskAtDoc(pathState, docX, docY);
-                        mask = combineDualMask(mask, dualMask, m_preset.dualBrushMode);
-                        if (mask <= 0.001f) continue;
-                    }
-
                     float toothCeiling = 1.0f;
                     if (checkGrain && !isEraser) {
-                        mask = sampleGrainAtDoc(docX, docY, mask, params.pressure01, &toothCeiling);
+                        const double texX = (m_preset.grainMode == GrainMode::Rolling)
+                            ? (static_cast<double>(texU) * radius + params.grainOffsetX)
+                            : static_cast<double>(docX);
+                        const double texY = (m_preset.grainMode == GrainMode::Rolling)
+                            ? (static_cast<double>(texV) * ry + params.grainOffsetY)
+                            : static_cast<double>(docY);
+                        mask = sampleGrainAtDoc(docX, docY, texX, texY, mask, params.pressure01, params.depthJitter01, &toothCeiling);
                         if (mask <= 0.001f) continue;
                     }
 
@@ -1118,37 +1514,10 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
                     if (nextAcc <= prevAcc + 1e-4f) continue;
 
                     scratch.accumAlpha[static_cast<std::size_t>(idx)] = nextAcc;
-                    const float aSrc = clamp01(nextAcc * strokeOpF);
-
-                    const std::size_t off = static_cast<std::size_t>(idx) * 4ULL;
-                    const float dstA = static_cast<float>(base[off + 3]) * (1.0f / 255.0f);
-
-                    if (isEraser) {
-                        const float outA = dstA * (1.0f - aSrc);
-                        tilePixels[off + 0] = base[off + 0];
-                        tilePixels[off + 1] = base[off + 1];
-                        tilePixels[off + 2] = base[off + 2];
-                        tilePixels[off + 3] = static_cast<std::uint8_t>(std::lround(outA * 255.0f));
-                    } else if (dstA >= 0.999f) {
-                        const float invA = 1.0f - aSrc;
-                        tilePixels[off + 0] = static_cast<std::uint8_t>(std::lround(base[off + 0] * invA + srcR * aSrc));
-                        tilePixels[off + 1] = static_cast<std::uint8_t>(std::lround(base[off + 1] * invA + srcG * aSrc));
-                        tilePixels[off + 2] = static_cast<std::uint8_t>(std::lround(base[off + 2] * invA + srcB * aSrc));
-                        tilePixels[off + 3] = 255;
-                    } else if (dstA <= 0.001f) {
-                        tilePixels[off + 0] = static_cast<std::uint8_t>(std::lround(srcR));
-                        tilePixels[off + 1] = static_cast<std::uint8_t>(std::lround(srcG));
-                        tilePixels[off + 2] = static_cast<std::uint8_t>(std::lround(srcB));
-                        tilePixels[off + 3] = static_cast<std::uint8_t>(std::lround(aSrc * 255.0f));
-                    } else {
-                        const float dstWeight = dstA * (1.0f - aSrc);
-                        const float outA = aSrc + dstWeight;
-                        const float invOut = (outA > 1e-5f) ? (1.0f / outA) : 0.0f;
-                        tilePixels[off + 0] = static_cast<std::uint8_t>(std::lround((srcR * aSrc + base[off + 0] * dstWeight) * invOut));
-                        tilePixels[off + 1] = static_cast<std::uint8_t>(std::lround((srcG * aSrc + base[off + 1] * dstWeight) * invOut));
-                        tilePixels[off + 2] = static_cast<std::uint8_t>(std::lround((srcB * aSrc + base[off + 2] * dstWeight) * invOut));
-                        tilePixels[off + 3] = static_cast<std::uint8_t>(std::lround(clamp01(outA) * 255.0f));
-                    }
+                    const float effAcc = dualBuf
+                        ? combineDualMask(nextAcc, dualBuf[static_cast<std::size_t>(idx)], m_preset.dualBrushMode)
+                        : nextAcc;
+                    writeCompositedPixel(tilePixels, base, idx, effAcc * strokeOpF, srcR, srcG, srcB, isEraser);
                 }
             }
 
@@ -1226,16 +1595,13 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
         for (int tc = col0; tc <= col1; ++tc) {
             const int tileIdx = tr * m_surfaceCols + tc;
             auto& scratch = m_strokeTiles[static_cast<std::size_t>(tileIdx)];
-            if (!scratch.active) {
-                scratch.active = true;
-                scratch.col = tc;
-                scratch.row = tr;
-                scratch.beforeSnapshot = surface.shareTileSnapshot(tc, tr);
-                m_touchedTileIndices.push_back(tileIdx);
-            }
+            ensureTileScratch(surface, tc, tr, tileIdx, scratch);
 
             std::uint8_t* tilePixels = surface.mutableTilePixels(tc, tr);
             if (!tilePixels) continue;
+            const float* dualBuf = (m_preset.dualBrushEnabled && scratch.dualMask.size() == kTilePixelCount)
+                ? scratch.dualMask.data()
+                : nullptr;
 
             const int tileOriginX = tc * kTileSize;
             const int tileOriginY = tr * kTileSize;
@@ -1250,6 +1616,7 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
             for (int ly = ly0; ly <= ly1; ++ly) {
                 const int docY = tileOriginY + ly;
                 const float py = static_cast<float>(docY) - fcy;
+                const int rowBaseIdx = ly * kTileSize;
                 for (int lx = lx0; lx <= lx1; ++lx) {
                     const int docX = tileOriginX + lx;
                     const float px = static_cast<float>(docX) - fcx;
@@ -1257,18 +1624,30 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
                     const float v = (px * sinA + py * cosA) * ryInv;
                     if (u * u + v * v >= 1.0f) continue;
 
-                    float mask = sampleBitmapTip(m_preset.tipKind, u, v);
-                    if (m_preset.dualBrushEnabled && !pathState.dualStamps.empty()) {
-                        const float dualMask = sampleDualMaskAtDoc(pathState, docX, docY);
-                        mask = combineDualMask(mask, dualMask, m_preset.dualBrushMode);
+                    float mask = sampleBitmapTip(m_preset.tipKind,
+                                                 u,
+                                                 v,
+                                                 params.flipX,
+                                                 params.flipY,
+                                                 static_cast<float>(params.diameterPx),
+                                                 static_cast<float>(std::max(0.35, radius * params.aspectRatio) * 2.0));
+                    if (dualBuf) {
+                        mask = combineDualMask(mask, dualBuf[static_cast<std::size_t>(rowBaseIdx + lx)], m_preset.dualBrushMode);
                     }
                     if (checkGrain) {
-                        mask = sampleGrainAtDoc(docX, docY, mask, params.pressure01);
+                        const double sRy = std::max(0.35, radius * params.aspectRatio);
+                        const double texX = (m_preset.grainMode == GrainMode::Rolling)
+                            ? (static_cast<double>(u) * radius + params.grainOffsetX)
+                            : static_cast<double>(docX);
+                        const double texY = (m_preset.grainMode == GrainMode::Rolling)
+                            ? (static_cast<double>(v) * sRy + params.grainOffsetY)
+                            : static_cast<double>(docY);
+                        mask = sampleGrainAtDoc(docX, docY, texX, texY, mask, params.pressure01, params.depthJitter01);
                     }
                     const float alpha = clamp01(mask * mixStrength);
                     if (alpha <= 0.002f) continue;
 
-                    const std::size_t off = (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4ULL;
+                    const std::size_t off = (static_cast<std::size_t>(rowBaseIdx + lx)) * 4ULL;
                     const float dstA = static_cast<float>(tilePixels[off + 3]) * (1.0f / 255.0f);
                     if (dstA >= 0.999f) {
                         const float invA = 1.0f - alpha;

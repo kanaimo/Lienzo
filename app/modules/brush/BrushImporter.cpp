@@ -1466,6 +1466,7 @@ struct TplParsedTool {
     double angleDeg = 0.0;
     double aspectRatio = 1.0;
     bool flipX = false;
+    bool flipY = false;
     std::string sampledUuid;
     std::string tipName;
 
@@ -1473,23 +1474,33 @@ struct TplParsedTool {
     bool useTipDynamics = false;
     bool pressureSize = false;
     double minDiameterRatio = 0.10;
+    double minRoundness = 0.08;
     double sizeJitter = 0.0;
+    double roundnessJitter = 0.0;
     bool pressureOpacity = false;
     double opacityJitter = 0.0;
     bool pressureFlow = false;
     double angleJitter = 0.0;
+    bool angleFollowDirection = false;
     bool tiltDynamics = false;
     bool useScatter = false;
     double scatterRatio = 0.0;
     int scatterCount = 1;
+    bool scatterBothAxes = true;
 
     // Textura embebida
     bool useTexture = false;
     bool invertTexture = false;
+    bool textureEachTip = false;
+    bool protectTexture = false;
+    bool texturePressureDepth = false;
+    TextureBlendMode textureBlendMode = TextureBlendMode::LinearHeight;
     std::string textureUuid;
     std::string textureName;
     double textureScale = 1.0;
     double textureDepth = 1.0;
+    double textureMinDepth = 0.0;
+    double textureDepthJitter = 0.0;
     double textureContrast = 1.0;
     double textureBrightness = 0.0;
 
@@ -1503,6 +1514,7 @@ struct TplParsedTool {
     double dualAspectRatio = 1.0;
     bool dualFlipX = false;
     bool dualUseScatter = false;
+    bool dualBothAxes = true;
     double dualScatterRatio = 0.0;
     int dualCount = 1;
     std::string dualSampledUuid;
@@ -1516,6 +1528,18 @@ DualBrushMode parsePsDualBlendMode(const std::string& modeTag) noexcept {
     if (lo == "subtract" || lo == "sbtr") return DualBrushMode::Subtract;
     if (lo == "mltp" || lo == "multiply") return DualBrushMode::Multiply;
     return DualBrushMode::Multiply;
+}
+
+TextureBlendMode parsePsTextureBlendMode(const std::string& modeTag) noexcept {
+    const std::string lo = toLower(trim(modeTag));
+    if (lo == "mltp" || lo == "multiply") return TextureBlendMode::Multiply;
+    if (lo == "sbtr" || lo == "subtract") return TextureBlendMode::Subtract;
+    if (lo == "linearheight" || lo == "lnht" || lo == "linearburn" || lo == "lbrn") return TextureBlendMode::LinearHeight;
+    if (lo == "hght" || lo == "height") return TextureBlendMode::Height;
+    if (lo == "cbrn" || lo == "colorburn") return TextureBlendMode::ColorBurn;
+    if (lo == "ovrl" || lo == "overlay") return TextureBlendMode::Overlay;
+    if (lo == "cddg" || lo == "colordodge") return TextureBlendMode::ColorDodge;
+    return TextureBlendMode::LinearHeight;
 }
 
 class TplDescReader {
@@ -1635,7 +1659,8 @@ private:
                 } else if (scope.empty() && key == "Txtr") {
                     parseObject(t, "Txtr");
                 } else if (scope.empty() && (key == "szVr" || key == "opVr" || key == "prVr" ||
-                                             key == "angleDynamics" || key == "scatterDynamics")) {
+                                             key == "angleDynamics" || key == "roundnessDynamics" ||
+                                             key == "scatterDynamics" || key == "textureDepthDynamics")) {
                     parseObject(t, key);
                 } else if (scope == "dualBrush" && key == "scatterDynamics") {
                     parseObject(t, "dualScatter");
@@ -1660,8 +1685,24 @@ private:
                     t.useTexture = readBool();
                 } else if (key == "InvT" && type == "bool") {
                     t.invertTexture = readBool();
+                } else if (key == "TxtC" && type == "bool") {
+                    t.textureEachTip = readBool();
+                } else if (key == "protectTexture" && type == "bool") {
+                    t.protectTexture = readBool();
+                } else if (key == "textureBlendMode" && type == "enum") {
+                    (void)readKey();
+                    const std::string val = readKey();
+                    t.textureBlendMode = parsePsTextureBlendMode(val);
                 } else if (key == "minimumDiameter" && (type == "UntF" || type == "doub")) {
                     t.minDiameterRatio = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
+                } else if (key == "minimumRoundness" && (type == "UntF" || type == "doub")) {
+                    t.minRoundness = std::clamp(readNumVal(type) / 100.0, 0.08, 1.0);
+                } else if (key == "flipX" && type == "bool") {
+                    t.flipX = t.flipX || readBool();
+                } else if (key == "flipY" && type == "bool") {
+                    t.flipY = t.flipY || readBool();
+                } else if (key == "bothAxes" && type == "bool") {
+                    t.scatterBothAxes = readBool();
                 } else if (key == "Cnt " && (type == "doub" || type == "long" || type == "UntF")) {
                     t.scatterCount = std::clamp(static_cast<int>(std::lround(readNumVal(type))), 1, 8);
                 } else if (key == "scatter" && (type == "UntF" || type == "doub")) {
@@ -1670,6 +1711,8 @@ private:
                     t.textureScale = std::clamp(readNumVal(type) / 100.0, 0.25, 4.0);
                 } else if (key == "textureDepth" && (type == "UntF" || type == "doub")) {
                     t.textureDepth = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
+                } else if (key == "minimumDepth" && (type == "UntF" || type == "doub")) {
+                    t.textureMinDepth = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
                 } else if (key == "textureContrast" && (type == "long" || type == "doub")) {
                     t.textureContrast = std::clamp(1.0 + readNumVal(type) / 100.0, 0.25, 2.5);
                 } else if (key == "textureBrightness" && (type == "long" || type == "doub")) {
@@ -1690,6 +1733,8 @@ private:
                     t.aspectRatio = std::clamp(readNumVal(type) / 100.0, 0.12, 1.0);
                 } else if (key == "flipX" && type == "bool") {
                     t.flipX = readBool();
+                } else if (key == "flipY" && type == "bool") {
+                    t.flipY = readBool();
                 } else if (key == "sampledData" && type == "TEXT") {
                     t.sampledUuid = trim(readUtf16());
                 } else if (key == "Nm  " && type == "TEXT") {
@@ -1706,23 +1751,30 @@ private:
                     skipValue(type);
                 }
             } else if (scope == "szVr" || scope == "opVr" || scope == "prVr" ||
-                       scope == "angleDynamics" || scope == "scatterDynamics" || scope == "dualScatter") {
+                       scope == "angleDynamics" || scope == "roundnessDynamics" ||
+                       scope == "scatterDynamics" || scope == "dualScatter" ||
+                       scope == "textureDepthDynamics") {
                 if (key == "bVTy" && type == "long") {
                     const int ctrl = readI32();
                     if (ctrl == 2) {
                         if (scope == "szVr") t.pressureSize = true;
                         else if (scope == "opVr") t.pressureOpacity = true;
                         else if (scope == "prVr") t.pressureFlow = true;
+                        else if (scope == "textureDepthDynamics") t.texturePressureDepth = true;
                     } else if (ctrl == 3) {
                         t.tiltDynamics = true;
+                    } else if (ctrl == 6 && scope == "angleDynamics") {
+                        t.angleFollowDirection = true;
                     }
                 } else if (key == "jitter" && (type == "UntF" || type == "doub")) {
                     const double j = std::clamp(readNumVal(type) / 100.0, 0.0, 2.0);
                     if (scope == "szVr") t.sizeJitter = std::clamp(j, 0.0, 1.0);
                     else if (scope == "opVr") t.opacityJitter = std::clamp(j, 0.0, 1.0);
                     else if (scope == "angleDynamics") t.angleJitter = std::clamp(j, 0.0, 1.0);
+                    else if (scope == "roundnessDynamics") t.roundnessJitter = std::clamp(j, 0.0, 1.0);
                     else if (scope == "scatterDynamics") t.scatterRatio = std::max(t.scatterRatio, j);
                     else if (scope == "dualScatter") t.dualScatterRatio = std::max(t.dualScatterRatio, j);
+                    else if (scope == "textureDepthDynamics") t.textureDepthJitter = std::clamp(j, 0.0, 1.0);
                 } else {
                     skipValue(type);
                 }
@@ -1731,6 +1783,10 @@ private:
                     t.useDualBrush = readBool();
                 } else if (key == "useScatter" && type == "bool") {
                     t.dualUseScatter = readBool();
+                } else if (key == "bothAxes" && type == "bool") {
+                    t.dualBothAxes = readBool();
+                } else if (key == "Flip" && type == "bool") {
+                    t.dualFlipX = t.dualFlipX || readBool();
                 } else if (key == "BlnM" && type == "enum") {
                     (void)readKey();
                     const std::string val = readKey();
@@ -1996,11 +2052,21 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.tiltToAngle = 0.70;
             rep.conservedParams.push_back("tiltDynamics");
         }
+        p.tipFlipX = t.flipX;
+        p.tipFlipY = t.flipY;
+        p.minRoundness = std::clamp(t.minRoundness, 0.08, 1.0);
+        p.roundnessJitter = t.useTipDynamics ? std::clamp(t.roundnessJitter, 0.0, 1.0) : 0.0;
+        if (t.angleFollowDirection) {
+            p.followStrokeDirection = true;
+            rep.conservedParams.push_back("angleFollowDirection");
+        }
         p.sizeJitter = t.sizeJitter;
         p.opacityJitter = t.opacityJitter;
         p.rotationJitter = t.angleJitter;
         if (t.useScatter) {
             p.scatterRatio = std::clamp(t.scatterRatio, 0.0, 2.0);
+            p.scatterCount = std::clamp(t.scatterCount, 1, 8);
+            p.scatterBothAxes = t.scatterBothAxes;
             if (p.scatterRatio > 0.01) rep.conservedParams.push_back("scatter");
         }
 
@@ -2010,7 +2076,16 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.canvasAbsorption = 1.0;
             p.tipGrainScale = t.textureScale;
             p.tipGrainContrast = t.textureContrast;
+            p.tipGrainBrightness = t.textureBrightness;
             p.tipGrainStrength = std::clamp(t.textureDepth * 0.75, 0.25, 0.95);
+            p.textureDepth = std::clamp(t.textureDepth, 0.0, 1.0);
+            p.textureMinDepth = std::clamp(t.textureMinDepth, 0.0, 1.0);
+            p.textureDepthJitter = std::clamp(t.textureDepthJitter, 0.0, 1.0);
+            p.texturePressureDepth = t.texturePressureDepth;
+            p.textureBlendMode = t.textureBlendMode;
+            p.softTexturing = true;
+            p.grainMode = t.textureEachTip ? GrainMode::Rolling : GrainMode::Texturized;
+            p.protectTexture = t.protectTexture;
             if (!t.textureUuid.empty()) {
                 const auto pit = patByUuid.find(toLower(t.textureUuid));
                 if (pit != patByUuid.end()) {
@@ -2023,6 +2098,10 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
                     }
                     rep.conservedParams.push_back("texturePattern (" + pat.name + ")");
                 }
+            }
+            rep.conservedParams.push_back(std::string("textureBlendMode (") + toString(p.textureBlendMode) + ")");
+            if (t.textureEachTip) {
+                rep.conservedParams.push_back("textureEachTip -> Rolling");
             }
         } else {
             p.hasPaperGrain = (p.tipKind == TipKind::CustomBitmap);
@@ -2039,6 +2118,7 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.dualAngleDeg = t.dualAngleDeg;
             p.dualAspectRatio = t.dualAspectRatio;
             p.dualFlipX = t.dualFlipX;
+            p.dualBothAxes = t.dualBothAxes;
             p.dualScatterRatio = t.dualUseScatter ? t.dualScatterRatio : 0.0;
             p.dualCount = t.dualCount;
 

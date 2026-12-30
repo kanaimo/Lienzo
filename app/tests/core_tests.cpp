@@ -946,6 +946,332 @@ int main() {
         std::cout << "[OK] Pincel Dual + importador nativo .tpl (8BTP) verificados" << std::endl;
     }
 
+    // 14. Pruebas Fase A: interpolación y variación por huella individual, esquinas rotadas sin recorte y borde suave
+    {
+        // 14a. Esquinas de punta CustomBitmap rotada 45° no se recortan por el bounding box
+        TiledLayerSurface rotLayer(1, 1);
+        BrushEngine rotEng;
+        BrushPreset sq{};
+        sq.id = "rot_square";
+        sq.name = "Square Rot";
+        sq.baseSizePx = 40.0; // radio = 20, diagonal esquina = ~28.2 px
+        sq.angleDeg = 45.0;
+        sq.opacity = 1.0;
+        sq.flow = 1.0;
+        sq.tipKind = TipKind::CustomBitmap;
+        sq.customTipWidth = 8;
+        sq.customTipHeight = 8;
+        sq.customTipAlpha.assign(64, 1.0f);
+        sq.color = ColorRGBA8{20, 20, 20, 255};
+        rotEng.setPreset(sq);
+
+        NormalizedInputSample dot{};
+        dot.docX = 128.0;
+        dot.docY = 128.0;
+        dot.pressure = 1.0;
+        rotEng.beginStroke(rotLayer, dot);
+        rotEng.endStroke(rotLayer, 1);
+
+        const std::uint8_t* rpx = rotLayer.tilePixels(0, 0);
+        auto alphaAt = [&](int x, int y) -> std::uint8_t {
+            return rpx ? rpx[(y * kTileSize + x) * 4 + 3] : 0;
+        };
+        // A 24px del centro sobre el eje +X (antes se recortaba en radius+1 = 21px!)
+        TEST_CHECK(alphaAt(152, 128) > 100);
+        // El borde exterior bilinear se desvanece suavemente hasta 0 fuera de la esquina rotada
+        TEST_CHECK(alphaAt(157, 128) < 200);
+        TEST_CHECK(alphaAt(162, 128) == 0);
+
+        // 14b. Un solo segmento rápido con scatterCount=2 y scatterRatio>0 genera huellas distintas por dab
+        TiledLayerSurface segLayer(1, 1);
+        BrushEngine segEng;
+        BrushPreset sc{};
+        sc.id = "scatter_fast";
+        sc.name = "Scatter Fast";
+        sc.baseSizePx = 16.0;
+        sc.spacingRatio = 0.25;
+        sc.scatterRatio = 0.90;
+        sc.scatterCount = 2;
+        sc.scatterBothAxes = false; // Solo perpendicular al trazo
+        sc.rotationJitter = 0.85;
+        sc.roundnessJitter = 0.60;
+        sc.minRoundness = 0.25;
+        sc.randomFlipX = true;
+        sc.opacity = 1.0;
+        sc.flow = 0.85;
+        sc.tipKind = TipKind::ProceduralEllipse;
+        sc.aspectRatio = 0.65;
+        sc.color = ColorRGBA8{20, 20, 20, 255};
+        segEng.setPreset(sc);
+
+        NormalizedInputSample p0{}; p0.docX = 40.0; p0.docY = 128.0; p0.pressure = 0.30; p0.timestampUs = 0;
+        NormalizedInputSample p1{}; p1.docX = 200.0; p1.docY = 128.0; p1.pressure = 1.00; p1.timestampUs = 16000;
+        segEng.beginStroke(segLayer, p0);
+        segEng.continueStroke(segLayer, p1);
+        const StrokeTelemetry tel = segEng.endStroke(segLayer, 1);
+
+        // Deben haberse emitido múltiples pares (scatterCount=2) con dispersión vertical en distintos Y
+        TEST_CHECK(tel.dabsEmitted >= 20);
+        const std::uint8_t* spx = segLayer.tilePixels(0, 0);
+        int spreadRows = 0;
+        for (int y = 100; y <= 156; ++y) {
+            bool any = false;
+            for (int x = 50; x <= 190; ++x) {
+                if (spx[(y * kTileSize + x) * 4 + 3] > 20) { any = true; break; }
+            }
+            if (any) ++spreadRows;
+        }
+        TEST_CHECK(spreadRows >= 28);
+        std::cout << "[OK] Fase A: interpolacion por huella, dispersión perpendicular, flip y esquinas sin recorte" << std::endl;
+    }
+
+    // 15. Pruebas Fase B: máscara dual acumulada persistente por baldosa (>20 huellas duales),
+    //     cruce multi-baldosa, recomposición retroactiva y dinámicas duales (ángulo, ambos ejes, flip aleatorio)
+    {
+        // 15a. Trazo largo (>20 huellas duales) comparando sin Dual vs con Dual Multiply sobre 2x1 baldosas
+        TiledLayerSurface noDualLayer(2, 1);
+        TiledLayerSurface dualLayer(2, 1);
+
+        BrushPreset baseP{};
+        baseP.id = "dual_persist";
+        baseP.name = "Dual Persist";
+        baseP.baseSizePx = 28.0;
+        baseP.spacingRatio = 0.20;
+        baseP.opacity = 1.0;
+        baseP.flow = 0.55;
+        baseP.hardness = 0.85;
+        baseP.tipKind = TipKind::ProceduralCircle;
+        baseP.color = ColorRGBA8{20, 30, 50, 255};
+
+        // Punta dual con patrón de franjas/huecos reales (50% abierto, 50% cerrado)
+        baseP.dualTipKind = TipKind::CustomBitmap;
+        baseP.dualTipWidth = 8;
+        baseP.dualTipHeight = 8;
+        baseP.dualTipAlpha.assign(64, 0.0f);
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                baseP.dualTipAlpha[static_cast<std::size_t>(y * 8 + x)] =
+                    (((x / 2) + (y / 2)) % 2 == 0) ? 1.0f : 0.0f;
+            }
+        }
+        baseP.dualBrushMode = DualBrushMode::Multiply;
+        baseP.dualSizeRatio = 1.0;
+        baseP.dualSpacingRatio = 0.65; // ~26 huellas duales a lo largo de 460 px
+        baseP.dualScatterRatio = 0.0;
+        baseP.dualAngleDeg = 0.0;
+        baseP.dualCount = 1;
+
+        auto runLongStroke = [&](TiledLayerSurface& layer, const BrushPreset& preset) -> StrokeTelemetry {
+            BrushEngine eng;
+            eng.setPreset(preset);
+            // Ida de x=20 a x=480 cruzando la frontera de baldosa x=256
+            NormalizedInputSample s{};
+            s.docX = 20.0; s.docY = 128.0; s.pressure = 1.0; s.timestampUs = 0;
+            eng.beginStroke(layer, s);
+            for (int i = 1; i <= 46; ++i) {
+                s.docX = 20.0 + i * 10.0;
+                s.docY = 128.0;
+                s.timestampUs = static_cast<std::uint64_t>(i * 8000);
+                eng.continueStroke(layer, s);
+            }
+            // Retorno sobre el inicio (x=480 -> x=20) para verificar que la máscara inicial sigue intacta
+            for (int i = 1; i <= 46; ++i) {
+                s.docX = 480.0 - i * 10.0;
+                s.docY = 128.0;
+                s.timestampUs = static_cast<std::uint64_t>((46 + i) * 8000);
+                eng.continueStroke(layer, s);
+            }
+            return eng.endStroke(layer, 1);
+        };
+
+        baseP.dualBrushEnabled = false;
+        const StrokeTelemetry tNoDual = runLongStroke(noDualLayer, baseP);
+        baseP.dualBrushEnabled = true;
+        const StrokeTelemetry tDual = runLongStroke(dualLayer, baseP);
+
+        TEST_CHECK(tNoDual.dabsEmitted > 80);
+        TEST_CHECK(tDual.dabsEmitted > 80);
+
+        auto tileAlphaSum = [](const TiledLayerSurface& layer, int col, int x0, int x1) -> std::uint64_t {
+            const std::uint8_t* px = layer.tilePixels(col, 0);
+            if (!px) return 0;
+            std::uint64_t sum = 0;
+            for (int y = 100; y <= 156; ++y) {
+                for (int x = x0; x <= x1; ++x) {
+                    sum += px[(y * kTileSize + x) * 4 + 3];
+                }
+            }
+            return sum;
+        };
+
+        const std::uint64_t earlyNoDual = tileAlphaSum(noDualLayer, 0, 24, 180);
+        const std::uint64_t earlyDual   = tileAlphaSum(dualLayer, 0, 24, 180);
+        const std::uint64_t lateNoDual  = tileAlphaSum(noDualLayer, 1, 20, 210);
+        const std::uint64_t lateDual    = tileAlphaSum(dualLayer, 1, 20, 210);
+
+        // Tanto en el tramo inicial (tras cruzar de vuelta) como en la 2ª baldosa, el recorte dual debe ser real y consistente
+        TEST_CHECK(earlyNoDual > 10000);
+        TEST_CHECK(lateNoDual > 10000);
+        TEST_CHECK(earlyDual > 0 && earlyDual < earlyNoDual * 92 / 100);
+        TEST_CHECK(lateDual > 0 && lateDual < lateNoDual * 92 / 100);
+
+        // 15b. Verificar que dualAngleJitter, dualBothAxes, dualRandomFlipX/Y funcionan sin NaN ni corrupción
+        TiledLayerSurface dynLayer(1, 1);
+        BrushPreset dp = baseP;
+        dp.dualBrushEnabled = true;
+        dp.dualScatterRatio = 0.75;
+        dp.dualBothAxes = false;
+        dp.dualAngleJitter = 0.85;
+        dp.dualRandomFlipX = true;
+        dp.dualRandomFlipY = true;
+        dp.dualCount = 2;
+        BrushEngine dynEng;
+        dynEng.setPreset(dp);
+        NormalizedInputSample d0{}; d0.docX = 30.0; d0.docY = 128.0; d0.pressure = 0.9; d0.timestampUs = 0;
+        NormalizedInputSample d1{}; d1.docX = 220.0; d1.docY = 128.0; d1.pressure = 0.9; d1.timestampUs = 16000;
+        dynEng.beginStroke(dynLayer, d0);
+        dynEng.continueStroke(dynLayer, d1);
+        dynEng.endStroke(dynLayer, 1);
+        TEST_CHECK(tileAlphaSum(dynLayer, 0, 20, 230) > 1000);
+
+        std::cout << "[OK] Fase B: mascara dual acumulada por baldosa, cruce multi-baldosa y dinamicas duales" << std::endl;
+    }
+
+    // 16. Pruebas Fase C y D: modos de textura, texturizado suave, mipmaps de puntas y grano Texturizado vs Rodante
+    {
+        // 16a. Modos de textura y texturizado suave con patrón de ajedrez real
+        auto renderTex = [](TextureBlendMode mode, bool soft, double depth = 0.85, double minDepth = 0.0, bool pressDepth = false) -> std::uint64_t {
+            TiledLayerSurface surf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "tex_mode";
+            p.name = "Tex Mode";
+            p.baseSizePx = 64.0;
+            p.hardness = 0.15;
+            p.opacity = 1.0;
+            p.flow = 0.90;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.hasPaperGrain = true;
+            p.canvasAbsorption = 0.0;
+            p.tipGrainStrength = 0.90;
+            p.tipGrainScale = 1.0;
+            p.tipGrainContrast = 1.0;
+            p.textureBlendMode = mode;
+            p.softTexturing = soft;
+            p.textureDepth = depth;
+            p.textureMinDepth = minDepth;
+            p.texturePressureDepth = pressDepth;
+            p.customGrainWidth = 8;
+            p.customGrainHeight = 8;
+            p.customGrainAlpha.assign(64, 0.0f);
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    p.customGrainAlpha[static_cast<std::size_t>(y * 8 + x)] =
+                        (((x / 2) + (y / 2)) % 2 == 0) ? 0.92f : 0.12f;
+                }
+            }
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            eng.setPreset(p);
+            NormalizedInputSample s{};
+            s.docX = 128.0; s.docY = 128.0; s.pressure = 0.5;
+            eng.beginStroke(surf, s);
+            eng.endStroke(surf, 1);
+            const std::uint8_t* px = surf.tilePixels(0, 0);
+            std::uint64_t sum = 0;
+            for (std::size_t i = 0; i < kTilePixelCount; ++i) sum += px[i * 4 + 3];
+            return sum;
+        };
+
+        const std::uint64_t covMul   = renderTex(TextureBlendMode::Multiply, true);
+        const std::uint64_t covSub   = renderTex(TextureBlendMode::Subtract, true);
+        const std::uint64_t covLHSoft = renderTex(TextureBlendMode::LinearHeight, true);
+        const std::uint64_t covLHHard = renderTex(TextureBlendMode::LinearHeight, false);
+        TEST_CHECK(covMul > 1000 && covSub > 1000 && covLHSoft > 1000 && covLHHard > 1000);
+        TEST_CHECK(covLHSoft != covLHHard);
+        TEST_CHECK(covSub < covMul);
+
+        // 16b. Mipmap de punta bitmap 128x128 con damero 1px escalada a 16px: produce promedio suave (no aliasing binario)
+        TiledLayerSurface mipSurf(1, 1);
+        BrushEngine mipEng;
+        BrushPreset mp{};
+        mp.id = "mip_tip";
+        mp.name = "Mip Tip";
+        mp.baseSizePx = 16.0;
+        mp.opacity = 1.0;
+        mp.flow = 1.0;
+        mp.tipKind = TipKind::CustomBitmap;
+        mp.customTipWidth = 128;
+        mp.customTipHeight = 128;
+        mp.customTipAlpha.assign(128 * 128, 0.0f);
+        for (int y = 0; y < 128; ++y) {
+            for (int x = 0; x < 128; ++x) {
+                mp.customTipAlpha[static_cast<std::size_t>(y * 128 + x)] = ((x + y) % 2 == 0) ? 1.0f : 0.0f;
+            }
+        }
+        mp.color = ColorRGBA8{20, 20, 20, 255};
+        mipEng.setPreset(mp);
+        NormalizedInputSample ms{};
+        ms.docX = 128.0; ms.docY = 128.0; ms.pressure = 1.0;
+        mipEng.beginStroke(mipSurf, ms);
+        mipEng.endStroke(mipSurf, 1);
+        const std::uint8_t* mpx = mipSurf.tilePixels(0, 0);
+        const std::uint8_t centerA = mpx[(128 * kTileSize + 128) * 4 + 3];
+        TEST_CHECK(centerA >= 90 && centerA <= 165); // Promedio suave ~128 en lugar de 0 o 255
+
+        // 16c. Modo de grano Texturizado (anclado al lienzo) vs Rodante (se mueve con cada huella)
+        auto compareDabs = [](GrainMode gm) -> std::uint64_t {
+            TiledLayerSurface surf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "grain_mode";
+            p.name = "Grain Mode";
+            p.baseSizePx = 40.0;
+            p.spacingRatio = 0.25;
+            p.opacity = 1.0;
+            p.flow = 0.75;
+            p.hardness = 0.85;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.hasPaperGrain = true;
+            p.canvasAbsorption = 0.0;
+            p.tipGrainStrength = 0.90;
+            p.tipGrainScale = 1.0;
+            p.textureBlendMode = TextureBlendMode::Multiply;
+            p.textureDepth = 1.0;
+            p.grainMode = gm;
+            p.customGrainWidth = 16;
+            p.customGrainHeight = 16;
+            p.customGrainAlpha.assign(256, 0.0f);
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) {
+                    p.customGrainAlpha[static_cast<std::size_t>(y * 16 + x)] =
+                        (((x / 4) + (y / 4)) % 2 == 0) ? 1.0f : 0.0f;
+                }
+            }
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            eng.setPreset(p);
+            NormalizedInputSample s0{}; s0.docX = 80.0; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+            NormalizedInputSample s1{}; s1.docX = 176.0; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 16000;
+            eng.beginStroke(surf, s0);
+            eng.continueStroke(surf, s1);
+            eng.endStroke(surf, 1);
+            const std::uint8_t* px = surf.tilePixels(0, 0);
+            std::uint64_t holes = 0;
+            for (int y = 114; y <= 142; ++y) {
+                for (int x = 84; x <= 172; ++x) {
+                    if (px[(y * kTileSize + x) * 4 + 3] < 40) ++holes;
+                }
+            }
+            return holes;
+        };
+
+        const std::uint64_t texturizedHoles = compareDabs(GrainMode::Texturized);
+        const std::uint64_t rollingHoles = compareDabs(GrainMode::Rolling);
+        // En Texturizado el patrón del lienzo deja huecos fijos; en Rodante los sellos rellenan esos huecos
+        TEST_CHECK(texturizedHoles > rollingHoles);
+
+        std::cout << "[OK] Fases C y D: modos de textura, texturizado suave, mipmaps de puntas y grano Texturizado vs Rodante" << std::endl;
+    }
+
     std::cout << "=== Todas las pruebas del nucleo aprobadas ===" << std::endl;
     return 0;
 }

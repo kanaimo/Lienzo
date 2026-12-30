@@ -74,6 +74,42 @@ inline const char* toString(DualBrushMode m) noexcept {
     }
 }
 
+enum class TextureBlendMode {
+    Multiply = 0,
+    Subtract = 1,
+    LinearHeight = 2,
+    Height = 3,
+    ColorBurn = 4,
+    Overlay = 5,
+    ColorDodge = 6
+};
+
+inline const char* toString(TextureBlendMode m) noexcept {
+    switch (m) {
+        case TextureBlendMode::Multiply: return "Multiply";
+        case TextureBlendMode::Subtract: return "Subtract";
+        case TextureBlendMode::LinearHeight: return "LinearHeight";
+        case TextureBlendMode::Height: return "Height";
+        case TextureBlendMode::ColorBurn: return "ColorBurn";
+        case TextureBlendMode::Overlay: return "Overlay";
+        case TextureBlendMode::ColorDodge: return "ColorDodge";
+        default: return "LinearHeight";
+    }
+}
+
+enum class GrainMode {
+    Texturized = 0, // Anclado al documento (como papel real)
+    Rolling = 1     // Avanza/rueda con cada huella del pincel (TxtC en .tpl)
+};
+
+inline const char* toString(GrainMode m) noexcept {
+    switch (m) {
+        case GrainMode::Texturized: return "Texturized";
+        case GrainMode::Rolling: return "Rolling";
+        default: return "Texturized";
+    }
+}
+
 struct BrushPreset {
     std::string id;
     int schemaVersion = 3;
@@ -97,6 +133,10 @@ struct BrushPreset {
     int customTipWidth = 0;
     int customTipHeight = 0;
     std::vector<float> customTipAlpha;
+    bool tipFlipX = false;
+    bool tipFlipY = false;
+    bool randomFlipX = false;
+    bool randomFlipY = false;
 
     // Pincel Dual: segunda punta móvil que recorta/esculpe dinámicamente la máscara principal
     bool dualBrushEnabled = false;
@@ -107,8 +147,12 @@ struct BrushPreset {
     double dualSpacingRatio = 0.80;
     double dualScatterRatio = 0.0;
     double dualAngleDeg = 0.0;
+    double dualAngleJitter = 0.0;
     double dualAspectRatio = 1.0;
     bool dualFlipX = false;
+    bool dualRandomFlipX = false;
+    bool dualRandomFlipY = false;
+    bool dualBothAxes = true;
     int dualCount = 1;
     int dualTipWidth = 0;
     int dualTipHeight = 0;
@@ -122,14 +166,27 @@ struct BrushPreset {
     double tipGrainStrength = 0.0;     // 0..1: textura propia del material (tiza/crayón/grafito/patrón)
     double tipGrainScale = 1.0;        // 0.25..4.0: escala de la textura propia del pincel
     double tipGrainContrast = 1.0;     // 0.25..2.5: contraste interno del grano del pincel
+    double tipGrainBrightness = 0.0;   // -0.5..0.5: brillo de la textura propia (textureBrightness)
+    TextureBlendMode textureBlendMode = TextureBlendMode::LinearHeight;
+    GrainMode grainMode = GrainMode::Texturized;
+    bool softTexturing = true;         // Transición suave estilo Krita 5.3 / Photoshop
+    double textureDepth = 1.0;         // 0..1: profundidad de tallado de la textura
+    double textureMinDepth = 0.0;      // 0..1: profundidad mínima por dinámica de presión
+    double textureDepthJitter = 0.0;   // 0..1: variación de profundidad por huella
+    bool texturePressureDepth = false; // true cuando textureDepthDynamics bVTy == 2
+    bool protectTexture = false;       // Flag de protección de escala/textura (.tpl)
     int customGrainWidth = 0;          // Patrón/textura bitmap embebido (.kpp / .abr patt / .tpl tppa)
     int customGrainHeight = 0;
     std::vector<float> customGrainAlpha;
 
     double scatterRatio = 0.0;
+    int scatterCount = 1;              // 1..8 huellas por intervalo (Cnt en .tpl/.abr)
+    bool scatterBothAxes = true;       // true = X e Y; false = solo perpendicular al trazo
     double rotationJitter = 0.0;
     double sizeJitter = 0.0;
     double opacityJitter = 0.0;
+    double minRoundness = 0.08;        // 0.08..1.0 límite inferior para dinámica de redondez
+    double roundnessJitter = 0.0;      // 0..1 variación aleatoria de achatamiento por huella
 
     // Dinámicas expresivas estilo Krita + libmypaint
     double tiltToAspect = 0.0;         // 0..1: inclinar el lápiz aplana el dab para sombrear de lado

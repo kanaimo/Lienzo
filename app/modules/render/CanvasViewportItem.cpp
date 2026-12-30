@@ -214,8 +214,12 @@ QJsonObject presetToJson(const BrushPreset& p) {
     o.insert(QStringLiteral("dualSpacingRatio"), p.dualSpacingRatio);
     o.insert(QStringLiteral("dualScatterRatio"), p.dualScatterRatio);
     o.insert(QStringLiteral("dualAngleDeg"), p.dualAngleDeg);
+    o.insert(QStringLiteral("dualAngleJitter"), p.dualAngleJitter);
     o.insert(QStringLiteral("dualAspectRatio"), p.dualAspectRatio);
     o.insert(QStringLiteral("dualFlipX"), p.dualFlipX);
+    o.insert(QStringLiteral("dualRandomFlipX"), p.dualRandomFlipX);
+    o.insert(QStringLiteral("dualRandomFlipY"), p.dualRandomFlipY);
+    o.insert(QStringLiteral("dualBothAxes"), p.dualBothAxes);
     o.insert(QStringLiteral("dualCount"), p.dualCount);
     if (p.dualTipWidth > 0 && p.dualTipHeight > 0 &&
         p.dualTipAlpha.size() == static_cast<std::size_t>(p.dualTipWidth * p.dualTipHeight)) {
@@ -230,6 +234,15 @@ QJsonObject presetToJson(const BrushPreset& p) {
     o.insert(QStringLiteral("tipGrainStrength"), p.tipGrainStrength);
     o.insert(QStringLiteral("tipGrainScale"), p.tipGrainScale);
     o.insert(QStringLiteral("tipGrainContrast"), p.tipGrainContrast);
+    o.insert(QStringLiteral("tipGrainBrightness"), p.tipGrainBrightness);
+    o.insert(QStringLiteral("textureBlendMode"), static_cast<int>(p.textureBlendMode));
+    o.insert(QStringLiteral("grainMode"), static_cast<int>(p.grainMode));
+    o.insert(QStringLiteral("softTexturing"), p.softTexturing);
+    o.insert(QStringLiteral("textureDepth"), p.textureDepth);
+    o.insert(QStringLiteral("textureMinDepth"), p.textureMinDepth);
+    o.insert(QStringLiteral("textureDepthJitter"), p.textureDepthJitter);
+    o.insert(QStringLiteral("texturePressureDepth"), p.texturePressureDepth);
+    o.insert(QStringLiteral("protectTexture"), p.protectTexture);
     if (p.customGrainWidth > 0 && p.customGrainHeight > 0 &&
         p.customGrainAlpha.size() == static_cast<std::size_t>(p.customGrainWidth * p.customGrainHeight)) {
         o.insert(QStringLiteral("customGrainWidth"), p.customGrainWidth);
@@ -237,6 +250,14 @@ QJsonObject presetToJson(const BrushPreset& p) {
         o.insert(QStringLiteral("customGrainAlpha"), QString::fromLatin1(encodeAlphaToBase64(p.customGrainAlpha)));
     }
     o.insert(QStringLiteral("scatterRatio"), p.scatterRatio);
+    o.insert(QStringLiteral("scatterCount"), p.scatterCount);
+    o.insert(QStringLiteral("scatterBothAxes"), p.scatterBothAxes);
+    o.insert(QStringLiteral("tipFlipX"), p.tipFlipX);
+    o.insert(QStringLiteral("tipFlipY"), p.tipFlipY);
+    o.insert(QStringLiteral("randomFlipX"), p.randomFlipX);
+    o.insert(QStringLiteral("randomFlipY"), p.randomFlipY);
+    o.insert(QStringLiteral("minRoundness"), p.minRoundness);
+    o.insert(QStringLiteral("roundnessJitter"), p.roundnessJitter);
     o.insert(QStringLiteral("rotationJitter"), p.rotationJitter);
     o.insert(QStringLiteral("sizeJitter"), p.sizeJitter);
     o.insert(QStringLiteral("opacityJitter"), p.opacityJitter);
@@ -289,8 +310,12 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.dualSpacingRatio = std::clamp(o.value(QStringLiteral("dualSpacingRatio")).toDouble(0.80), 0.08, 2.0);
     p.dualScatterRatio = std::clamp(o.value(QStringLiteral("dualScatterRatio")).toDouble(0.0), 0.0, 2.0);
     p.dualAngleDeg = std::clamp(o.value(QStringLiteral("dualAngleDeg")).toDouble(0.0), -180.0, 180.0);
+    p.dualAngleJitter = std::clamp(o.value(QStringLiteral("dualAngleJitter")).toDouble(0.0), 0.0, 1.0);
     p.dualAspectRatio = std::clamp(o.value(QStringLiteral("dualAspectRatio")).toDouble(1.0), 0.12, 1.0);
     p.dualFlipX = o.value(QStringLiteral("dualFlipX")).toBool(false);
+    p.dualRandomFlipX = o.value(QStringLiteral("dualRandomFlipX")).toBool(false);
+    p.dualRandomFlipY = o.value(QStringLiteral("dualRandomFlipY")).toBool(false);
+    p.dualBothAxes = o.value(QStringLiteral("dualBothAxes")).toBool(true);
     p.dualCount = std::clamp(o.value(QStringLiteral("dualCount")).toInt(1), 1, 6);
     p.dualTipWidth = o.value(QStringLiteral("dualTipWidth")).toInt(0);
     p.dualTipHeight = o.value(QStringLiteral("dualTipHeight")).toInt(0);
@@ -310,6 +335,15 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.tipGrainStrength = std::clamp(o.value(QStringLiteral("tipGrainStrength")).toDouble(0.0), 0.0, 1.0);
     p.tipGrainScale = std::clamp(o.value(QStringLiteral("tipGrainScale")).toDouble(1.0), 0.25, 4.0);
     p.tipGrainContrast = std::clamp(o.value(QStringLiteral("tipGrainContrast")).toDouble(1.0), 0.25, 2.5);
+    p.tipGrainBrightness = std::clamp(o.value(QStringLiteral("tipGrainBrightness")).toDouble(0.0), -0.5, 0.5);
+    p.textureBlendMode = static_cast<TextureBlendMode>(std::clamp(o.value(QStringLiteral("textureBlendMode")).toInt(static_cast<int>(TextureBlendMode::LinearHeight)), 0, 6));
+    p.grainMode = static_cast<GrainMode>(std::clamp(o.value(QStringLiteral("grainMode")).toInt(0), 0, 1));
+    p.softTexturing = o.value(QStringLiteral("softTexturing")).toBool(true);
+    p.textureDepth = std::clamp(o.value(QStringLiteral("textureDepth")).toDouble(1.0), 0.0, 1.0);
+    p.textureMinDepth = std::clamp(o.value(QStringLiteral("textureMinDepth")).toDouble(0.0), 0.0, 1.0);
+    p.textureDepthJitter = std::clamp(o.value(QStringLiteral("textureDepthJitter")).toDouble(0.0), 0.0, 1.0);
+    p.texturePressureDepth = o.value(QStringLiteral("texturePressureDepth")).toBool(false);
+    p.protectTexture = o.value(QStringLiteral("protectTexture")).toBool(false);
     p.customGrainWidth = o.value(QStringLiteral("customGrainWidth")).toInt(0);
     p.customGrainHeight = o.value(QStringLiteral("customGrainHeight")).toInt(0);
     if (p.customGrainWidth > 0 && p.customGrainHeight > 0 && p.customGrainWidth <= 512 && p.customGrainHeight <= 512) {
@@ -322,6 +356,14 @@ BrushPreset presetFromJson(const QJsonObject& o) {
         }
     }
     p.scatterRatio = std::clamp(o.value(QStringLiteral("scatterRatio")).toDouble(0.0), 0.0, 2.0);
+    p.scatterCount = std::clamp(o.value(QStringLiteral("scatterCount")).toInt(1), 1, 8);
+    p.scatterBothAxes = o.value(QStringLiteral("scatterBothAxes")).toBool(true);
+    p.tipFlipX = o.value(QStringLiteral("tipFlipX")).toBool(false);
+    p.tipFlipY = o.value(QStringLiteral("tipFlipY")).toBool(false);
+    p.randomFlipX = o.value(QStringLiteral("randomFlipX")).toBool(false);
+    p.randomFlipY = o.value(QStringLiteral("randomFlipY")).toBool(false);
+    p.minRoundness = std::clamp(o.value(QStringLiteral("minRoundness")).toDouble(0.08), 0.08, 1.0);
+    p.roundnessJitter = std::clamp(o.value(QStringLiteral("roundnessJitter")).toDouble(0.0), 0.0, 1.0);
     p.rotationJitter = std::clamp(o.value(QStringLiteral("rotationJitter")).toDouble(0.0), 0.0, 1.0);
     p.sizeJitter = std::clamp(o.value(QStringLiteral("sizeJitter")).toDouble(0.0), 0.0, 1.0);
     p.opacityJitter = std::clamp(o.value(QStringLiteral("opacityJitter")).toDouble(0.0), 0.0, 1.0);
@@ -1264,8 +1306,12 @@ QVariantMap CanvasViewportItem::activeBrushDetails() const {
     m.insert(QStringLiteral("dualSpacingRatio"), p.dualSpacingRatio);
     m.insert(QStringLiteral("dualScatterRatio"), p.dualScatterRatio);
     m.insert(QStringLiteral("dualAngleDeg"), p.dualAngleDeg);
+    m.insert(QStringLiteral("dualAngleJitter"), p.dualAngleJitter);
     m.insert(QStringLiteral("dualAspectRatio"), p.dualAspectRatio);
     m.insert(QStringLiteral("dualFlipX"), p.dualFlipX);
+    m.insert(QStringLiteral("dualRandomFlipX"), p.dualRandomFlipX);
+    m.insert(QStringLiteral("dualRandomFlipY"), p.dualRandomFlipY);
+    m.insert(QStringLiteral("dualBothAxes"), p.dualBothAxes);
     m.insert(QStringLiteral("dualCount"), p.dualCount);
 
     m.insert(QStringLiteral("baseSizePx"), m_activeBrushSizePx);
@@ -1285,6 +1331,15 @@ QVariantMap CanvasViewportItem::activeBrushDetails() const {
     m.insert(QStringLiteral("tipGrainStrength"), p.tipGrainStrength);
     m.insert(QStringLiteral("tipGrainScale"), p.tipGrainScale);
     m.insert(QStringLiteral("tipGrainContrast"), p.tipGrainContrast);
+    m.insert(QStringLiteral("tipGrainBrightness"), p.tipGrainBrightness);
+    m.insert(QStringLiteral("textureBlendMode"), static_cast<int>(p.textureBlendMode));
+    m.insert(QStringLiteral("grainMode"), static_cast<int>(p.grainMode));
+    m.insert(QStringLiteral("softTexturing"), p.softTexturing);
+    m.insert(QStringLiteral("textureDepth"), p.textureDepth);
+    m.insert(QStringLiteral("textureMinDepth"), p.textureMinDepth);
+    m.insert(QStringLiteral("textureDepthJitter"), p.textureDepthJitter);
+    m.insert(QStringLiteral("texturePressureDepth"), p.texturePressureDepth);
+    m.insert(QStringLiteral("protectTexture"), p.protectTexture);
 
     m.insert(QStringLiteral("pressureToSize"), p.pressureToSize.enabled);
     m.insert(QStringLiteral("pressureToSizeMin"), p.pressureToSize.minOut);
@@ -1295,6 +1350,11 @@ QVariantMap CanvasViewportItem::activeBrushDetails() const {
     m.insert(QStringLiteral("tiltToAspect"), p.tiltToAspect);
     m.insert(QStringLiteral("tiltToAngle"), p.tiltToAngle);
     m.insert(QStringLiteral("scatterRatio"), p.scatterRatio);
+    m.insert(QStringLiteral("scatterCount"), p.scatterCount);
+    m.insert(QStringLiteral("scatterBothAxes"), p.scatterBothAxes);
+    m.insert(QStringLiteral("randomFlipX"), p.randomFlipX);
+    m.insert(QStringLiteral("randomFlipY"), p.randomFlipY);
+    m.insert(QStringLiteral("roundnessJitter"), p.roundnessJitter);
     m.insert(QStringLiteral("rotationJitter"), p.rotationJitter);
     m.insert(QStringLiteral("sizeJitter"), p.sizeJitter);
     m.insert(QStringLiteral("opacityJitter"), p.opacityJitter);
@@ -1347,6 +1407,24 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
         p.tipGrainScale = std::clamp(value.toDouble(), 0.25, 4.0);
     } else if (key == QStringLiteral("tipGrainContrast")) {
         p.tipGrainContrast = std::clamp(value.toDouble(), 0.25, 2.5);
+    } else if (key == QStringLiteral("tipGrainBrightness")) {
+        p.tipGrainBrightness = std::clamp(value.toDouble(), -0.5, 0.5);
+    } else if (key == QStringLiteral("textureBlendMode")) {
+        p.textureBlendMode = static_cast<TextureBlendMode>(std::clamp(value.toInt(), 0, 6));
+    } else if (key == QStringLiteral("grainMode")) {
+        p.grainMode = static_cast<GrainMode>(std::clamp(value.toInt(), 0, 1));
+    } else if (key == QStringLiteral("softTexturing")) {
+        p.softTexturing = value.toBool();
+    } else if (key == QStringLiteral("textureDepth")) {
+        p.textureDepth = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("textureMinDepth")) {
+        p.textureMinDepth = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("textureDepthJitter")) {
+        p.textureDepthJitter = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("texturePressureDepth")) {
+        p.texturePressureDepth = value.toBool();
+    } else if (key == QStringLiteral("protectTexture")) {
+        p.protectTexture = value.toBool();
     } else if (key == QStringLiteral("pressureToSize")) {
         p.pressureToSize.enabled = value.toBool();
     } else if (key == QStringLiteral("pressureToSizeMin")) {
@@ -1365,6 +1443,16 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
         p.tiltToAngle = std::clamp(value.toDouble(), 0.0, 1.0);
     } else if (key == QStringLiteral("scatterRatio")) {
         p.scatterRatio = std::clamp(value.toDouble(), 0.0, 2.0);
+    } else if (key == QStringLiteral("scatterCount")) {
+        p.scatterCount = std::clamp(value.toInt(), 1, 8);
+    } else if (key == QStringLiteral("scatterBothAxes")) {
+        p.scatterBothAxes = value.toBool();
+    } else if (key == QStringLiteral("randomFlipX")) {
+        p.randomFlipX = value.toBool();
+    } else if (key == QStringLiteral("randomFlipY")) {
+        p.randomFlipY = value.toBool();
+    } else if (key == QStringLiteral("roundnessJitter")) {
+        p.roundnessJitter = std::clamp(value.toDouble(), 0.0, 1.0);
     } else if (key == QStringLiteral("rotationJitter")) {
         p.rotationJitter = std::clamp(value.toDouble(), 0.0, 1.0);
     } else if (key == QStringLiteral("sizeJitter")) {
@@ -1391,10 +1479,18 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
         p.dualScatterRatio = std::clamp(value.toDouble(), 0.0, 2.0);
     } else if (key == QStringLiteral("dualAngleDeg")) {
         p.dualAngleDeg = std::clamp(value.toDouble(), -180.0, 180.0);
+    } else if (key == QStringLiteral("dualAngleJitter")) {
+        p.dualAngleJitter = std::clamp(value.toDouble(), 0.0, 1.0);
     } else if (key == QStringLiteral("dualAspectRatio")) {
         p.dualAspectRatio = std::clamp(value.toDouble(), 0.12, 1.0);
     } else if (key == QStringLiteral("dualFlipX")) {
         p.dualFlipX = value.toBool();
+    } else if (key == QStringLiteral("dualRandomFlipX")) {
+        p.dualRandomFlipX = value.toBool();
+    } else if (key == QStringLiteral("dualRandomFlipY")) {
+        p.dualRandomFlipY = value.toBool();
+    } else if (key == QStringLiteral("dualBothAxes")) {
+        p.dualBothAxes = value.toBool();
     } else if (key == QStringLiteral("dualCount")) {
         p.dualCount = std::clamp(value.toInt(), 1, 6);
     }
@@ -1421,6 +1517,14 @@ void CanvasViewportItem::resetActiveBrushToFactory() {
     cur.canvasAbsorption = 1.0;
     cur.tipGrainScale = 1.0;
     cur.tipGrainContrast = 1.0;
+    cur.tipGrainBrightness = 0.0;
+    cur.textureBlendMode = TextureBlendMode::LinearHeight;
+    cur.grainMode = GrainMode::Texturized;
+    cur.softTexturing = true;
+    cur.textureDepth = 1.0;
+    cur.textureMinDepth = 0.0;
+    cur.textureDepthJitter = 0.0;
+    cur.texturePressureDepth = false;
     cur.scatterRatio = 0.0;
     cur.rotationJitter = 0.0;
     cur.sizeJitter = 0.0;

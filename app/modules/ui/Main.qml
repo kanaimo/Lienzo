@@ -2943,6 +2943,101 @@ ApplicationWindow {
                             Text { text: Math.round((canvas.activeBrushDetails.tipGrainContrast || 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                         }
                         M3Slider { width: parent.width; from: 0.3; to: 2.4; stepSize: 0.05; value: canvas.activeBrushDetails.tipGrainContrast || 1.0; onMoved: canvas.updateActiveBrushParam("tipGrainContrast", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Brillo de textura propia"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.tipGrainBrightness || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: -0.5; to: 0.5; stepSize: 0.02; value: canvas.activeBrushDetails.tipGrainBrightness || 0.0; onMoved: canvas.updateActiveBrushParam("tipGrainBrightness", value) }
+
+                        Text { text: "Modo de mezcla de textura"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [
+                                    { mode: 0, label: "Multiplicar" },
+                                    { mode: 1, label: "Restar" },
+                                    { mode: 2, label: "Altura lin." },
+                                    { mode: 3, label: "Altura" },
+                                    { mode: 4, label: "Subexp. col." },
+                                    { mode: 5, label: "Superponer" },
+                                    { mode: 6, label: "Sobreexp." }
+                                ]
+                                delegate: M3Button {
+                                    implicitHeight: 30
+                                    radiusPx: 15
+                                    text: modelData.label
+                                    active: (canvas.activeBrushDetails.textureBlendMode !== undefined ? canvas.activeBrushDetails.textureBlendMode : 2) === modelData.mode
+                                    variant: active ? "filled" : "tonal"
+                                    onClicked: canvas.updateActiveBrushParam("textureBlendMode", modelData.mode)
+                                }
+                            }
+                        }
+
+                        Text { text: "Modo de grano"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [
+                                    { mode: 0, label: "Texturizado" },
+                                    { mode: 1, label: "Rodante" }
+                                ]
+                                delegate: M3Button {
+                                    implicitHeight: 30
+                                    radiusPx: 15
+                                    text: modelData.label
+                                    active: (canvas.activeBrushDetails.grainMode || 0) === modelData.mode
+                                    variant: active ? "filled" : "tonal"
+                                    onClicked: canvas.updateActiveBrushParam("grainMode", modelData.mode)
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Texturizado suave"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: canvas.activeBrushDetails.softTexturing !== undefined ? Boolean(canvas.activeBrushDetails.softTexturing) : true
+                                onToggled: canvas.updateActiveBrushParam("softTexturing", checked)
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Profundidad de textura"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.textureDepth !== undefined ? canvas.activeBrushDetails.textureDepth : 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.textureDepth !== undefined ? canvas.activeBrushDetails.textureDepth : 1.0; onMoved: canvas.updateActiveBrushParam("textureDepth", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Profundidad por presión"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.texturePressureDepth)
+                                onToggled: canvas.updateActiveBrushParam("texturePressureDepth", checked)
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Profundidad mínima"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.textureMinDepth || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.textureMinDepth || 0.0; onMoved: canvas.updateActiveBrushParam("textureMinDepth", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Variación de profundidad"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.textureDepthJitter || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.textureDepthJitter || 0.0; onMoved: canvas.updateActiveBrushParam("textureDepthJitter", value) }
                     }
 
                     // SECCIÓN 2: DINÁMICAS DE PRESIÓN, INCLINACIÓN Y DISPERSIÓN
@@ -3035,6 +3130,49 @@ ApplicationWindow {
                             Text { text: Math.round((canvas.activeBrushDetails.rotationJitter || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                         }
                         M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.rotationJitter || 0.0; onMoved: canvas.updateActiveBrushParam("rotationJitter", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Variación de redondez"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.roundnessJitter || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.roundnessJitter || 0.0; onMoved: canvas.updateActiveBrushParam("roundnessJitter", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Conteo por huella"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: (canvas.activeBrushDetails.scatterCount !== undefined ? canvas.activeBrushDetails.scatterCount : 1) + "×"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 1; to: 8; stepSize: 1; value: canvas.activeBrushDetails.scatterCount !== undefined ? canvas.activeBrushDetails.scatterCount : 1; onMoved: canvas.updateActiveBrushParam("scatterCount", Math.round(value)) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Dispersión en ambos ejes"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: canvas.activeBrushDetails.scatterBothAxes !== undefined ? Boolean(canvas.activeBrushDetails.scatterBothAxes) : true
+                                onToggled: canvas.updateActiveBrushParam("scatterBothAxes", checked)
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Volteo aleatorio horizontal"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.randomFlipX)
+                                onToggled: canvas.updateActiveBrushParam("randomFlipX", checked)
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Volteo aleatorio vertical"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.randomFlipY)
+                                onToggled: canvas.updateActiveBrushParam("randomFlipY", checked)
+                            }
+                        }
                     }
 
                     // SECCIÓN 3: MEZCLA Y DILUCIÓN HÚMEDA
@@ -3190,10 +3328,45 @@ ApplicationWindow {
 
                             RowLayout {
                                 width: parent.width
+                                Text { text: "Variación de ángulo dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round((canvas.activeBrushDetails.dualAngleJitter || 0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 0; to: 1; stepSize: 0.01; value: canvas.activeBrushDetails.dualAngleJitter || 0; onMoved: canvas.updateActiveBrushParam("dualAngleJitter", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Dispersión dual en ambos ejes"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                                M3Switch {
+                                    checked: canvas.activeBrushDetails.dualBothAxes !== undefined ? Boolean(canvas.activeBrushDetails.dualBothAxes) : true
+                                    onToggled: canvas.updateActiveBrushParam("dualBothAxes", checked)
+                                }
+                            }
+
+                            RowLayout {
+                                width: parent.width
                                 Text { text: "Voltear punta dual horizontal"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
                                 M3Switch {
                                     checked: Boolean(canvas.activeBrushDetails.dualFlipX)
                                     onToggled: canvas.updateActiveBrushParam("dualFlipX", checked)
+                                }
+                            }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Volteo dual aleatorio horizontal"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                                M3Switch {
+                                    checked: Boolean(canvas.activeBrushDetails.dualRandomFlipX)
+                                    onToggled: canvas.updateActiveBrushParam("dualRandomFlipX", checked)
+                                }
+                            }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Volteo dual aleatorio vertical"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                                M3Switch {
+                                    checked: Boolean(canvas.activeBrushDetails.dualRandomFlipY)
+                                    onToggled: canvas.updateActiveBrushParam("dualRandomFlipY", checked)
                                 }
                             }
                         }

@@ -78,17 +78,24 @@ private:
         double angleRad = 0.0;
         double scatterOffsetX = 0.0;
         double scatterOffsetY = 0.0;
+        double grainOffsetX = 0.0;
+        double grainOffsetY = 0.0;
+        float depthJitter01 = 0.0f;
         float pressure01 = 0.75f;
+        bool flipX = false;
+        bool flipY = false;
     };
 
-    struct DualStamp {
-        double cx = 0.0;
-        double cy = 0.0;
-        float rxInv = 1.0f;
-        float ryInv = 1.0f;
-        float cosA = 1.0f;
-        float sinA = 0.0f;
-        bool flipX = false;
+    struct TipMipLevel {
+        int width = 0;
+        int height = 0;
+        std::vector<float> alpha;
+    };
+
+    struct TipMipPyramid {
+        std::vector<TipMipLevel> levels;
+        void clear() noexcept { levels.clear(); }
+        bool empty() const noexcept { return levels.empty(); }
     };
 
     struct StrokePathState {
@@ -100,7 +107,8 @@ private:
         double distanceCarryPx = 0.0;
         double dualDistanceCarryPx = 0.0;
         bool hasDualAnchor = false;
-        std::vector<DualStamp> dualStamps;
+        bool hasLastSample = false;
+        NormalizedInputSample lastSample{};
         bool hasSmudgeColor = false;
         float smudgeR = 0.0f;
         float smudgeG = 0.0f;
@@ -113,14 +121,45 @@ private:
         int row = 0;
         ConstTilePtr beforeSnapshot;
         std::array<float, kTilePixelCount> accumAlpha{};
+        std::vector<float> dualMask; // Asignado perezosamente solo cuando dualBrushEnabled == true
     };
 
+    static void buildMipPyramid(const float* src, int w, int h, TipMipPyramid& out);
+    static float sampleMipPyramid(const TipMipPyramid& pyr,
+                                  float u,
+                                  float v,
+                                  float renderWidthPx,
+                                  float renderHeightPx,
+                                  bool flipX,
+                                  bool flipY) noexcept;
+
     void bakeTipBitmaps();
+    void rebuildCustomTipMips();
     void rebuildRadialLut(float hardness);
+    static NormalizedInputSample interpolateSample(const NormalizedInputSample& a,
+                                                   const NormalizedInputSample& b,
+                                                   double t) noexcept;
     EvalDabParams evaluateSample(const NormalizedInputSample& sample, double dirAngleRad);
-    void spawnDualStamp(StrokePathState& pathState, double cx, double cy, double primaryDiameterPx);
-    float sampleDualTipLocal(float u, float v) const noexcept;
-    float sampleDualMaskAtDoc(const StrokePathState& pathState, double docX, double docY) const noexcept;
+    void ensureTileScratch(TiledLayerSurface& surface, int tc, int tr, int tileIdx, StrokeTileScratch& scratch);
+    static void writeCompositedPixel(std::uint8_t* tilePixels,
+                                     const std::uint8_t* base,
+                                     int idx,
+                                     float aSrc,
+                                     float srcR,
+                                     float srcG,
+                                     float srcB,
+                                     bool isEraser) noexcept;
+    void stampDualDabToMask(TiledLayerSurface& surface,
+                            double cx,
+                            double cy,
+                            double primaryDiameterPx,
+                            double dirAngleRad);
+    float sampleDualTipLocal(float u,
+                             float v,
+                             bool flipX = false,
+                             bool flipY = false,
+                             float renderWidthPx = 0.0f,
+                             float renderHeightPx = 0.0f) const noexcept;
     static float combineDualMask(float primaryMask, float dualMask, DualBrushMode mode) noexcept;
 
     void stampDab(TiledLayerSurface& surface,
@@ -142,12 +181,25 @@ private:
                         const TiledLayerSurface* backdropSurface);
 
     float sampleRadialLut(float rSq) const noexcept;
-    float sampleBitmapTip(TipKind kind, float u, float v) const noexcept;
-    float sampleIntrinsicBrushGrain(double docX, double docY, float rawMask, float pressure01) const noexcept;
+    float sampleBitmapTip(TipKind kind,
+                          float u,
+                          float v,
+                          bool flipX = false,
+                          bool flipY = false,
+                          float renderWidthPx = 0.0f,
+                          float renderHeightPx = 0.0f) const noexcept;
+    float sampleIntrinsicBrushGrain(double texX,
+                                    double texY,
+                                    float rawMask,
+                                    float pressure01,
+                                    float depthJitter01 = 0.0f) const noexcept;
     float sampleGrainAtDoc(double docX,
                            double docY,
+                           double texX,
+                           double texY,
                            float rawMask,
                            float pressure01,
+                           float depthJitter01 = 0.0f,
                            float* outToothCeiling = nullptr) const noexcept;
     std::uint64_t nextRng() noexcept;
     double nextUnitRand() noexcept;
@@ -166,6 +218,12 @@ private:
     std::array<float, kTipBitmapDim * kTipBitmapDim> m_bristleTip{};
     std::array<float, kTipBitmapDim * kTipBitmapDim> m_charcoalTip{};
     std::array<float, kTipBitmapDim * kTipBitmapDim> m_chalkTip{};
+    TipMipPyramid m_graphiteMips{};
+    TipMipPyramid m_bristleMips{};
+    TipMipPyramid m_charcoalMips{};
+    TipMipPyramid m_chalkMips{};
+    TipMipPyramid m_customTipMips{};
+    TipMipPyramid m_dualTipMips{};
 
     bool m_inStroke = false;
     int m_surfaceCols = 0;
