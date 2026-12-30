@@ -110,7 +110,7 @@ add_library(studio_brush STATIC
     modules/brush/BrushImporter.cpp
 )
 target_include_directories(studio_brush PUBLIC modules)
-target_link_libraries(studio_brush PUBLIC studio_tiles studio_geometry studio_surface)
+target_link_libraries(studio_brush PUBLIC studio_tiles studio_geometry studio_surface studio_deps)
 
 add_library(studio_document STATIC
     modules/document/DocumentModel.hpp
@@ -151,6 +151,8 @@ if(Qt6_FOUND)
         modules/platform/NativeFileDialogs.cpp
         modules/platform/Win32StylusFeeder.hpp
         modules/platform/Win32StylusFeeder.cpp
+        modules/render/BrushPreviewItem.hpp
+        modules/render/BrushPreviewItem.cpp
         modules/render/CanvasViewportItem.hpp
         modules/render/CanvasViewportItem.cpp
         modules/render/MixingPadItem.hpp

@@ -39,7 +39,9 @@ public:
     void setPaperSurface(const SurfaceSystem* surface,
                          PaperSurfaceType type,
                          double docGrainScale = 1.0,
-                         double docGrainStrength = 1.0) noexcept;
+                         double docGrainStrength = 1.0,
+                         double docContrast = 1.0,
+                         double docBrightness = 0.0) noexcept;
 
     void beginStroke(TiledLayerSurface& surface,
                      const NormalizedInputSample& firstSample,
@@ -123,6 +125,7 @@ private:
 
     float sampleRadialLut(float rSq) const noexcept;
     float sampleBitmapTip(TipKind kind, float u, float v) const noexcept;
+    float sampleIntrinsicBrushGrain(double docX, double docY, float rawMask, float pressure01) const noexcept;
     float sampleGrainAtDoc(double docX,
                            double docY,
                            float rawMask,
@@ -136,12 +139,15 @@ private:
     PaperSurfaceType m_paperType = PaperSurfaceType::None;
     double m_docGrainScale = 1.0;
     double m_docGrainStrength = 1.0;
+    double m_docContrast = 1.0;
+    double m_docBrightness = 0.0;
 
     float m_lutHardness = -1.0f;
     std::array<float, kRadialLutSize> m_radialLut{};
     std::array<float, kTipBitmapDim * kTipBitmapDim> m_graphiteTip{};
     std::array<float, kTipBitmapDim * kTipBitmapDim> m_bristleTip{};
     std::array<float, kTipBitmapDim * kTipBitmapDim> m_charcoalTip{};
+    std::array<float, kTipBitmapDim * kTipBitmapDim> m_chalkTip{};
 
     bool m_inStroke = false;
     int m_surfaceCols = 0;

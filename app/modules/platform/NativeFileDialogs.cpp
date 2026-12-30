@@ -114,12 +114,14 @@ QString NativeFileDialogs::openBrushFile(QQuickWindow* ownerWindow) {
 #ifdef _WIN32
     return runOpenDialog(
         ownerWindow,
-        L"Pinceles (*.myb;*.gbr)\0*.myb;*.gbr\0"
-        L"MyPaint (.myb)\0*.myb\0"
-        L"GIMP Brush (.gbr)\0*.gbr\0"
+        L"Pinceles compatibles (*.abr;*.kpp;*.bundle;*.sut;*.myb;*.gbr)\0*.abr;*.kpp;*.bundle;*.sut;*.myb;*.gbr\0"
+        L"Photoshop Brush (.abr)\0*.abr\0"
+        L"Krita Preset / Bundle (.kpp;*.bundle)\0*.kpp;*.bundle\0"
+        L"Clip Studio SubTool (.sut)\0*.sut\0"
+        L"MyPaint / GIMP (.myb;*.gbr)\0*.myb;*.gbr\0"
         L"Todos los archivos (*.*)\0*.*\0",
-        L"Importar pincel (.myb / .gbr)",
-        L"myb");
+        L"Importar pincel (.abr / .kpp / .sut / .myb / .gbr)",
+        L"abr");
 #else
     Q_UNUSED(ownerWindow);
     return {};

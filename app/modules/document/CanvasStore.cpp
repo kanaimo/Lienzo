@@ -64,7 +64,9 @@ bool CanvasStore::initSchema() {
             frame_count INTEGER NOT NULL,
             paper_surface TEXT NOT NULL DEFAULT 'None',
             paper_grain_scale REAL NOT NULL DEFAULT 1.0,
-            paper_grain_strength REAL NOT NULL DEFAULT 0.65
+            paper_grain_strength REAL NOT NULL DEFAULT 0.65,
+            paper_contrast REAL NOT NULL DEFAULT 1.0,
+            paper_brightness REAL NOT NULL DEFAULT 0.0
         );
 
         CREATE TABLE IF NOT EXISTS layers (
@@ -127,6 +129,8 @@ bool CanvasStore::initSchema() {
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_surface TEXT NOT NULL DEFAULT 'None';", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_grain_scale REAL NOT NULL DEFAULT 1.0;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_grain_strength REAL NOT NULL DEFAULT 0.65;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_contrast REAL NOT NULL DEFAULT 1.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_brightness REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
     return true;
 }
 
@@ -134,8 +138,8 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
     if (!m_db) return false;
     const char* sql = R"SQL(
         INSERT OR REPLACE INTO doc_meta
-        (id, schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count, paper_surface, paper_grain_scale, paper_grain_strength)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        (id, schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count, paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     )SQL";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
@@ -154,6 +158,8 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
     sqlite3_bind_text(stmt, 11, meta.paperSurface.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_double(stmt, 12, meta.paperGrainScale);
     sqlite3_bind_double(stmt, 13, meta.paperGrainStrength);
+    sqlite3_bind_double(stmt, 14, meta.paperContrast);
+    sqlite3_bind_double(stmt, 15, meta.paperBrightness);
 
     const bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
     sqlite3_finalize(stmt);
@@ -163,7 +169,7 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
 bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
     if (!m_db) return false;
     const char* sql = R"SQL(
-        SELECT schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count, paper_surface, paper_grain_scale, paper_grain_strength
+        SELECT schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count, paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness
         FROM doc_meta WHERE id = 1;
     )SQL";
     sqlite3_stmt* stmt = nullptr;
@@ -190,7 +196,10 @@ bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
         outMeta.paperSurface = surfTxt ? surfTxt : "None";
         outMeta.paperGrainScale = sqlite3_column_double(stmt, 11);
         outMeta.paperGrainStrength = sqlite3_column_double(stmt, 12);
+        outMeta.paperContrast = sqlite3_column_double(stmt, 13);
+        outMeta.paperBrightness = sqlite3_column_double(stmt, 14);
         if (outMeta.paperGrainScale <= 0.05) outMeta.paperGrainScale = 1.0;
+        if (outMeta.paperContrast <= 0.05) outMeta.paperContrast = 1.0;
         ok = true;
     }
     sqlite3_finalize(stmt);

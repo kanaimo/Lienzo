@@ -23,6 +23,28 @@ double ResponseCurve::evaluate(double raw) const noexcept {
     if (invert) {
         t = 1.0 - t;
     }
+    if (pointCount >= 2) {
+        const int n = std::min(pointCount, 8);
+        const float ft = static_cast<float>(t);
+        if (ft <= ptsX[0]) {
+            t = clamp01(static_cast<double>(ptsY[0]));
+        } else if (ft >= ptsX[static_cast<std::size_t>(n - 1)]) {
+            t = clamp01(static_cast<double>(ptsY[static_cast<std::size_t>(n - 1)]));
+        } else {
+            for (int i = 0; i < n - 1; ++i) {
+                const float x0 = ptsX[static_cast<std::size_t>(i)];
+                const float x1 = ptsX[static_cast<std::size_t>(i + 1)];
+                if (ft <= x1) {
+                    const float dx = x1 - x0;
+                    const float localT = (dx > 1e-5f) ? ((ft - x0) / dx) : 0.0f;
+                    const float y0 = ptsY[static_cast<std::size_t>(i)];
+                    const float y1 = ptsY[static_cast<std::size_t>(i + 1)];
+                    t = clamp01(static_cast<double>(y0 + (y1 - y0) * localT));
+                    break;
+                }
+            }
+        }
+    }
     if (std::abs(gamma - 1.0) > 1e-6) {
         t = std::pow(t, gamma);
     }

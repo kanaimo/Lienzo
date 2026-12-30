@@ -1,4 +1,5 @@
 #include "CanvasViewportItem.hpp"
+#include "BrushPreviewItem.hpp"
 #include "../brush/BrushImporter.hpp"
 #include "../io/ImageExchange.hpp"
 #include "../platform/NativeFileDialogs.hpp"
@@ -10,6 +11,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMatrix4x4>
@@ -116,6 +118,183 @@ QVariantMap brushReportToVariantMap(const PresetCompatibilityReport& rep) {
     m.insert(QStringLiteral("approximated"), approx);
     m.insert(QStringLiteral("unsupported"), unsupported);
     return m;
+}
+
+QByteArray encodeAlphaToBase64(const std::vector<float>& alpha) {
+    if (alpha.empty()) return {};
+    QByteArray raw(static_cast<qsizetype>(alpha.size()), Qt::Uninitialized);
+    for (std::size_t i = 0; i < alpha.size(); ++i) {
+        raw[static_cast<qsizetype>(i)] = static_cast<char>(
+            std::clamp(static_cast<int>(std::lround(alpha[i] * 255.0f)), 0, 255));
+    }
+    return raw.toBase64();
+}
+
+void decodeAlphaFromBase64(const QString& b64, int expectedCount, std::vector<float>& outAlpha) {
+    outAlpha.clear();
+    if (b64.isEmpty() || expectedCount <= 0) return;
+    const QByteArray raw = QByteArray::fromBase64(b64.toLatin1());
+    if (raw.size() < expectedCount) return;
+    outAlpha.resize(static_cast<std::size_t>(expectedCount));
+    for (int i = 0; i < expectedCount; ++i) {
+        outAlpha[static_cast<std::size_t>(i)] =
+            static_cast<float>(static_cast<unsigned char>(raw[i])) / 255.0f;
+    }
+}
+
+QJsonObject curveToJson(const ResponseCurve& c) {
+    QJsonObject o;
+    o.insert(QStringLiteral("enabled"), c.enabled);
+    o.insert(QStringLiteral("minIn"), c.minIn);
+    o.insert(QStringLiteral("maxIn"), c.maxIn);
+    o.insert(QStringLiteral("minOut"), c.minOut);
+    o.insert(QStringLiteral("maxOut"), c.maxOut);
+    o.insert(QStringLiteral("gamma"), c.gamma);
+    o.insert(QStringLiteral("invert"), c.invert);
+    o.insert(QStringLiteral("pointCount"), c.pointCount);
+    QJsonArray px, py;
+    const int n = std::clamp(c.pointCount, 0, 8);
+    for (int i = 0; i < n; ++i) {
+        px.append(c.ptsX[i]);
+        py.append(c.ptsY[i]);
+    }
+    o.insert(QStringLiteral("ptsX"), px);
+    o.insert(QStringLiteral("ptsY"), py);
+    return o;
+}
+
+void curveFromJson(const QJsonObject& o, ResponseCurve& c) {
+    if (o.isEmpty()) return;
+    c.enabled = o.value(QStringLiteral("enabled")).toBool(c.enabled);
+    c.minIn = o.value(QStringLiteral("minIn")).toDouble(c.minIn);
+    c.maxIn = o.value(QStringLiteral("maxIn")).toDouble(c.maxIn);
+    c.minOut = o.value(QStringLiteral("minOut")).toDouble(c.minOut);
+    c.maxOut = o.value(QStringLiteral("maxOut")).toDouble(c.maxOut);
+    c.gamma = o.value(QStringLiteral("gamma")).toDouble(c.gamma);
+    c.invert = o.value(QStringLiteral("invert")).toBool(c.invert);
+    c.pointCount = std::clamp(o.value(QStringLiteral("pointCount")).toInt(0), 0, 8);
+    const QJsonArray px = o.value(QStringLiteral("ptsX")).toArray();
+    const QJsonArray py = o.value(QStringLiteral("ptsY")).toArray();
+    for (int i = 0; i < c.pointCount && i < px.size() && i < py.size(); ++i) {
+        c.ptsX[i] = px[i].toDouble(0.0);
+        c.ptsY[i] = py[i].toDouble(0.0);
+    }
+}
+
+QJsonObject presetToJson(const BrushPreset& p) {
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), QString::fromStdString(p.id));
+    o.insert(QStringLiteral("schemaVersion"), p.schemaVersion);
+    o.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+    o.insert(QStringLiteral("category"), QString::fromStdString(p.category));
+    o.insert(QStringLiteral("backendType"), QString::fromStdString(p.backendType));
+    o.insert(QStringLiteral("family"), static_cast<int>(p.family));
+    o.insert(QStringLiteral("baseSizePx"), p.baseSizePx);
+    o.insert(QStringLiteral("opacity"), p.opacity);
+    o.insert(QStringLiteral("flow"), p.flow);
+    o.insert(QStringLiteral("spacingRatio"), p.spacingRatio);
+    o.insert(QStringLiteral("hardness"), p.hardness);
+    o.insert(QStringLiteral("angleDeg"), p.angleDeg);
+    o.insert(QStringLiteral("aspectRatio"), p.aspectRatio);
+    o.insert(QStringLiteral("followStrokeDirection"), p.followStrokeDirection);
+    o.insert(QStringLiteral("directionSmooth"), p.directionSmooth);
+    o.insert(QStringLiteral("isEraser"), p.isEraser);
+    o.insert(QStringLiteral("tipKind"), static_cast<int>(p.tipKind));
+    if (p.customTipWidth > 0 && p.customTipHeight > 0 &&
+        p.customTipAlpha.size() == static_cast<std::size_t>(p.customTipWidth * p.customTipHeight)) {
+        o.insert(QStringLiteral("customTipWidth"), p.customTipWidth);
+        o.insert(QStringLiteral("customTipHeight"), p.customTipHeight);
+        o.insert(QStringLiteral("customTipAlpha"), QString::fromLatin1(encodeAlphaToBase64(p.customTipAlpha)));
+    }
+    o.insert(QStringLiteral("hasPaperGrain"), p.hasPaperGrain);
+    o.insert(QStringLiteral("canvasAbsorption"), p.canvasAbsorption);
+    o.insert(QStringLiteral("grainScale"), p.grainScale);
+    o.insert(QStringLiteral("grainStrength"), p.grainStrength);
+    o.insert(QStringLiteral("tipGrainStrength"), p.tipGrainStrength);
+    o.insert(QStringLiteral("tipGrainScale"), p.tipGrainScale);
+    o.insert(QStringLiteral("tipGrainContrast"), p.tipGrainContrast);
+    if (p.customGrainWidth > 0 && p.customGrainHeight > 0 &&
+        p.customGrainAlpha.size() == static_cast<std::size_t>(p.customGrainWidth * p.customGrainHeight)) {
+        o.insert(QStringLiteral("customGrainWidth"), p.customGrainWidth);
+        o.insert(QStringLiteral("customGrainHeight"), p.customGrainHeight);
+        o.insert(QStringLiteral("customGrainAlpha"), QString::fromLatin1(encodeAlphaToBase64(p.customGrainAlpha)));
+    }
+    o.insert(QStringLiteral("scatterRatio"), p.scatterRatio);
+    o.insert(QStringLiteral("rotationJitter"), p.rotationJitter);
+    o.insert(QStringLiteral("sizeJitter"), p.sizeJitter);
+    o.insert(QStringLiteral("opacityJitter"), p.opacityJitter);
+    o.insert(QStringLiteral("tiltToAspect"), p.tiltToAspect);
+    o.insert(QStringLiteral("tiltToAngle"), p.tiltToAngle);
+    o.insert(QStringLiteral("smudgeLength"), p.smudgeLength);
+    o.insert(QStringLiteral("colorRate"), p.colorRate);
+    o.insert(QStringLiteral("wetDilution"), p.wetDilution);
+    o.insert(QStringLiteral("pressureToSize"), curveToJson(p.pressureToSize));
+    o.insert(QStringLiteral("pressureToOpacity"), curveToJson(p.pressureToOpacity));
+    o.insert(QStringLiteral("pressureToFlow"), curveToJson(p.pressureToFlow));
+    return o;
+}
+
+BrushPreset presetFromJson(const QJsonObject& o) {
+    BrushPreset p{};
+    p.id = o.value(QStringLiteral("id")).toString().toStdString();
+    p.schemaVersion = o.value(QStringLiteral("schemaVersion")).toInt(3);
+    p.name = o.value(QStringLiteral("name")).toString(QStringLiteral("Pincel")).toStdString();
+    p.category = o.value(QStringLiteral("category")).toString(QStringLiteral("Personalizado")).toStdString();
+    p.backendType = o.value(QStringLiteral("backendType")).toString(QStringLiteral("UserSavedV3")).toStdString();
+    p.family = static_cast<BrushFamily>(std::clamp(o.value(QStringLiteral("family")).toInt(0), 0, 5));
+    p.baseSizePx = std::clamp(o.value(QStringLiteral("baseSizePx")).toDouble(18.0), 1.0, 240.0);
+    p.opacity = std::clamp(o.value(QStringLiteral("opacity")).toDouble(1.0), 0.05, 1.0);
+    p.flow = std::clamp(o.value(QStringLiteral("flow")).toDouble(1.0), 0.05, 1.0);
+    p.spacingRatio = std::clamp(o.value(QStringLiteral("spacingRatio")).toDouble(0.12), 0.02, 1.5);
+    p.hardness = std::clamp(o.value(QStringLiteral("hardness")).toDouble(0.85), 0.02, 1.0);
+    p.angleDeg = std::clamp(o.value(QStringLiteral("angleDeg")).toDouble(0.0), -180.0, 180.0);
+    p.aspectRatio = std::clamp(o.value(QStringLiteral("aspectRatio")).toDouble(1.0), 0.1, 1.0);
+    p.followStrokeDirection = o.value(QStringLiteral("followStrokeDirection")).toBool(false);
+    p.directionSmooth = std::clamp(o.value(QStringLiteral("directionSmooth")).toDouble(0.35), 0.0, 0.95);
+    p.isEraser = o.value(QStringLiteral("isEraser")).toBool(false);
+    p.tipKind = static_cast<TipKind>(std::clamp(o.value(QStringLiteral("tipKind")).toInt(0), 0, 6));
+    p.customTipWidth = o.value(QStringLiteral("customTipWidth")).toInt(0);
+    p.customTipHeight = o.value(QStringLiteral("customTipHeight")).toInt(0);
+    if (p.customTipWidth > 0 && p.customTipHeight > 0 && p.customTipWidth <= 512 && p.customTipHeight <= 512) {
+        decodeAlphaFromBase64(o.value(QStringLiteral("customTipAlpha")).toString(),
+                              p.customTipWidth * p.customTipHeight,
+                              p.customTipAlpha);
+        if (p.customTipAlpha.empty()) {
+            p.customTipWidth = 0;
+            p.customTipHeight = 0;
+        }
+    }
+    p.hasPaperGrain = o.value(QStringLiteral("hasPaperGrain")).toBool(false);
+    p.canvasAbsorption = std::clamp(o.value(QStringLiteral("canvasAbsorption")).toDouble(1.0), 0.0, 1.5);
+    p.grainScale = std::clamp(o.value(QStringLiteral("grainScale")).toDouble(1.0), 0.25, 4.0);
+    p.grainStrength = std::clamp(o.value(QStringLiteral("grainStrength")).toDouble(0.0), 0.0, 1.5);
+    p.tipGrainStrength = std::clamp(o.value(QStringLiteral("tipGrainStrength")).toDouble(0.0), 0.0, 1.0);
+    p.tipGrainScale = std::clamp(o.value(QStringLiteral("tipGrainScale")).toDouble(1.0), 0.25, 4.0);
+    p.tipGrainContrast = std::clamp(o.value(QStringLiteral("tipGrainContrast")).toDouble(1.0), 0.25, 2.5);
+    p.customGrainWidth = o.value(QStringLiteral("customGrainWidth")).toInt(0);
+    p.customGrainHeight = o.value(QStringLiteral("customGrainHeight")).toInt(0);
+    if (p.customGrainWidth > 0 && p.customGrainHeight > 0 && p.customGrainWidth <= 512 && p.customGrainHeight <= 512) {
+        decodeAlphaFromBase64(o.value(QStringLiteral("customGrainAlpha")).toString(),
+                              p.customGrainWidth * p.customGrainHeight,
+                              p.customGrainAlpha);
+        if (p.customGrainAlpha.empty()) {
+            p.customGrainWidth = 0;
+            p.customGrainHeight = 0;
+        }
+    }
+    p.scatterRatio = std::clamp(o.value(QStringLiteral("scatterRatio")).toDouble(0.0), 0.0, 2.0);
+    p.rotationJitter = std::clamp(o.value(QStringLiteral("rotationJitter")).toDouble(0.0), 0.0, 1.0);
+    p.sizeJitter = std::clamp(o.value(QStringLiteral("sizeJitter")).toDouble(0.0), 0.0, 1.0);
+    p.opacityJitter = std::clamp(o.value(QStringLiteral("opacityJitter")).toDouble(0.0), 0.0, 1.0);
+    p.tiltToAspect = std::clamp(o.value(QStringLiteral("tiltToAspect")).toDouble(0.0), 0.0, 1.0);
+    p.tiltToAngle = std::clamp(o.value(QStringLiteral("tiltToAngle")).toDouble(0.0), 0.0, 1.0);
+    p.smudgeLength = std::clamp(o.value(QStringLiteral("smudgeLength")).toDouble(0.0), 0.0, 1.0);
+    p.colorRate = std::clamp(o.value(QStringLiteral("colorRate")).toDouble(1.0), 0.0, 1.0);
+    p.wetDilution = std::clamp(o.value(QStringLiteral("wetDilution")).toDouble(0.0), 0.0, 1.0);
+    curveFromJson(o.value(QStringLiteral("pressureToSize")).toObject(), p.pressureToSize);
+    curveFromJson(o.value(QStringLiteral("pressureToOpacity")).toObject(), p.pressureToOpacity);
+    curveFromJson(o.value(QStringLiteral("pressureToFlow")).toObject(), p.pressureToFlow);
+    return p;
 }
 
 } // namespace
@@ -455,7 +634,9 @@ CanvasViewportItem::CanvasViewportItem(QQuickItem* parent)
     m_tabs.push_back(std::move(firstTab));
     m_activeTabIndex = 0;
 
-    m_presets = BrushEngine::defaultPresets();
+    m_factoryPresets = BrushEngine::defaultPresets();
+    m_presets = m_factoryPresets;
+    loadUserPresetsFromDisk();
     m_recentBrushes = QVariantList{0, 1, 2, 3, 4, 5};
     m_colorHistory = QVariantList{
         QStringLiteral("#141820"),
@@ -942,6 +1123,317 @@ void CanvasViewportItem::applyCurrentPreset() {
         255
     };
     m_brushEngine.setPreset(p);
+    syncBrushPreview();
+}
+
+void CanvasViewportItem::syncBrushPreview() {
+    if (!m_brushPreview) return;
+    const auto& doc = activeDoc();
+    m_brushPreview->syncState(m_brushEngine.preset(),
+                              m_activeColor,
+                              doc.paperSurfaceType(),
+                              doc.paperGrainScale(),
+                              doc.paperGrainStrength(),
+                              doc.paperContrast(),
+                              doc.paperBrightness(),
+                              doc.isPaperVisible());
+}
+
+void CanvasViewportItem::attachBrushPreview(QObject* previewObj) {
+    m_brushPreview = qobject_cast<BrushPreviewItem*>(previewObj);
+    syncBrushPreview();
+}
+
+bool CanvasViewportItem::isFactoryPresetId(const std::string& id) const {
+    for (const auto& fp : m_factoryPresets) {
+        if (fp.id == id) return true;
+    }
+    return false;
+}
+
+QString CanvasViewportItem::userPresetsFilePath() const {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dir.isEmpty()) {
+        dir = m_vaultFolderPath.isEmpty() ? QDir::homePath() : m_vaultFolderPath;
+    }
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/user_presets.json");
+}
+
+void CanvasViewportItem::loadUserPresetsFromDisk() {
+    QFile f(userPresetsFilePath());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) return;
+    const QJsonArray arr = doc.object().value(QStringLiteral("presets")).toArray();
+    for (const auto& v : arr) {
+        if (!v.isObject()) continue;
+        BrushPreset loaded = presetFromJson(v.toObject());
+        if (loaded.id.empty()) continue;
+        bool updatedFactory = false;
+        for (auto& existing : m_presets) {
+            if (existing.id == loaded.id) {
+                existing = loaded;
+                updatedFactory = true;
+                break;
+            }
+        }
+        if (!updatedFactory) {
+            m_presets.push_back(std::move(loaded));
+        }
+    }
+}
+
+void CanvasViewportItem::saveUserPresetsToDisk() const {
+    if (m_primaryOwner) return;
+    QJsonArray arr;
+    for (const auto& p : m_presets) {
+        if (!isFactoryPresetId(p.id)) {
+            arr.append(presetToJson(p));
+        }
+    }
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 3);
+    root.insert(QStringLiteral("presets"), arr);
+    QFile f(userPresetsFilePath());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    }
+}
+
+QVariantMap CanvasViewportItem::activeBrushDetails() const {
+    QVariantMap m;
+    if (m_activePresetIndex < 0 || m_activePresetIndex >= static_cast<int>(m_presets.size())) {
+        return m;
+    }
+    const auto& p = m_presets[static_cast<std::size_t>(m_activePresetIndex)];
+    m.insert(QStringLiteral("id"), QString::fromStdString(p.id));
+    m.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+    m.insert(QStringLiteral("category"), QString::fromStdString(p.category));
+    m.insert(QStringLiteral("family"), QString::fromLatin1(toString(p.family)));
+    m.insert(QStringLiteral("tipKind"), QString::fromLatin1(toString(p.tipKind)));
+    m.insert(QStringLiteral("isFactory"), isFactoryPresetId(p.id));
+    m.insert(QStringLiteral("hasCustomTip"), p.customTipWidth > 0 && p.customTipHeight > 0);
+    m.insert(QStringLiteral("hasCustomGrain"), p.customGrainWidth > 0 && p.customGrainHeight > 0);
+
+    m.insert(QStringLiteral("baseSizePx"), m_activeBrushSizePx);
+    m.insert(QStringLiteral("opacity"), m_activeOpacity);
+    m.insert(QStringLiteral("flow"), m_activeFlow);
+    m.insert(QStringLiteral("hardness"), m_activeHardness);
+    m.insert(QStringLiteral("spacingRatio"), p.spacingRatio);
+    m.insert(QStringLiteral("angleDeg"), p.angleDeg);
+    m.insert(QStringLiteral("aspectRatio"), p.aspectRatio);
+    m.insert(QStringLiteral("followStrokeDirection"), p.followStrokeDirection);
+    m.insert(QStringLiteral("directionSmooth"), p.directionSmooth);
+
+    m.insert(QStringLiteral("hasPaperGrain"), p.hasPaperGrain);
+    m.insert(QStringLiteral("canvasAbsorption"), p.canvasAbsorption);
+    m.insert(QStringLiteral("grainScale"), p.grainScale);
+    m.insert(QStringLiteral("grainStrength"), p.grainStrength);
+    m.insert(QStringLiteral("tipGrainStrength"), p.tipGrainStrength);
+    m.insert(QStringLiteral("tipGrainScale"), p.tipGrainScale);
+    m.insert(QStringLiteral("tipGrainContrast"), p.tipGrainContrast);
+
+    m.insert(QStringLiteral("pressureToSize"), p.pressureToSize.enabled);
+    m.insert(QStringLiteral("pressureToSizeMin"), p.pressureToSize.minOut);
+    m.insert(QStringLiteral("pressureToOpacity"), p.pressureToOpacity.enabled);
+    m.insert(QStringLiteral("pressureToOpacityMin"), p.pressureToOpacity.minOut);
+    m.insert(QStringLiteral("pressureToFlow"), p.pressureToFlow.enabled);
+    m.insert(QStringLiteral("pressureToFlowMin"), p.pressureToFlow.minOut);
+    m.insert(QStringLiteral("tiltToAspect"), p.tiltToAspect);
+    m.insert(QStringLiteral("tiltToAngle"), p.tiltToAngle);
+    m.insert(QStringLiteral("scatterRatio"), p.scatterRatio);
+    m.insert(QStringLiteral("rotationJitter"), p.rotationJitter);
+    m.insert(QStringLiteral("sizeJitter"), p.sizeJitter);
+    m.insert(QStringLiteral("opacityJitter"), p.opacityJitter);
+
+    m.insert(QStringLiteral("smudgeLength"), p.smudgeLength);
+    m.insert(QStringLiteral("colorRate"), p.colorRate);
+    m.insert(QStringLiteral("wetDilution"), p.wetDilution);
+    return m;
+}
+
+void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVariant& value) {
+    if (m_activePresetIndex < 0 || m_activePresetIndex >= static_cast<int>(m_presets.size())) return;
+    auto& p = m_presets[static_cast<std::size_t>(m_activePresetIndex)];
+
+    if (key == QStringLiteral("baseSizePx")) {
+        m_activeBrushSizePx = std::clamp(value.toDouble(), 1.0, 240.0);
+        p.baseSizePx = m_activeBrushSizePx;
+    } else if (key == QStringLiteral("opacity")) {
+        m_activeOpacity = std::clamp(value.toDouble(), 0.05, 1.0);
+        p.opacity = m_activeOpacity;
+    } else if (key == QStringLiteral("flow")) {
+        m_activeFlow = std::clamp(value.toDouble(), 0.05, 1.0);
+        p.flow = m_activeFlow;
+    } else if (key == QStringLiteral("hardness")) {
+        m_activeHardness = std::clamp(value.toDouble(), 0.02, 1.0);
+        p.hardness = m_activeHardness;
+    } else if (key == QStringLiteral("spacingRatio")) {
+        p.spacingRatio = std::clamp(value.toDouble(), 0.02, 1.5);
+    } else if (key == QStringLiteral("angleDeg")) {
+        p.angleDeg = std::clamp(value.toDouble(), -180.0, 180.0);
+    } else if (key == QStringLiteral("aspectRatio")) {
+        p.aspectRatio = std::clamp(value.toDouble(), 0.10, 1.0);
+    } else if (key == QStringLiteral("followStrokeDirection")) {
+        p.followStrokeDirection = value.toBool();
+    } else if (key == QStringLiteral("directionSmooth")) {
+        p.directionSmooth = std::clamp(value.toDouble(), 0.0, 0.95);
+    } else if (key == QStringLiteral("hasPaperGrain")) {
+        p.hasPaperGrain = value.toBool();
+    } else if (key == QStringLiteral("canvasAbsorption")) {
+        p.canvasAbsorption = std::clamp(value.toDouble(), 0.0, 1.5);
+        p.hasPaperGrain = (p.canvasAbsorption > 0.01) || (p.tipGrainStrength > 0.01) || (p.grainStrength > 0.01);
+    } else if (key == QStringLiteral("grainScale")) {
+        p.grainScale = std::clamp(value.toDouble(), 0.25, 4.0);
+    } else if (key == QStringLiteral("grainStrength")) {
+        p.grainStrength = std::clamp(value.toDouble(), 0.0, 1.5);
+    } else if (key == QStringLiteral("tipGrainStrength")) {
+        p.tipGrainStrength = std::clamp(value.toDouble(), 0.0, 1.0);
+        if (p.tipGrainStrength > 0.01) p.hasPaperGrain = true;
+    } else if (key == QStringLiteral("tipGrainScale")) {
+        p.tipGrainScale = std::clamp(value.toDouble(), 0.25, 4.0);
+    } else if (key == QStringLiteral("tipGrainContrast")) {
+        p.tipGrainContrast = std::clamp(value.toDouble(), 0.25, 2.5);
+    } else if (key == QStringLiteral("pressureToSize")) {
+        p.pressureToSize.enabled = value.toBool();
+    } else if (key == QStringLiteral("pressureToSizeMin")) {
+        p.pressureToSize.minOut = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("pressureToOpacity")) {
+        p.pressureToOpacity.enabled = value.toBool();
+    } else if (key == QStringLiteral("pressureToOpacityMin")) {
+        p.pressureToOpacity.minOut = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("pressureToFlow")) {
+        p.pressureToFlow.enabled = value.toBool();
+    } else if (key == QStringLiteral("pressureToFlowMin")) {
+        p.pressureToFlow.minOut = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("tiltToAspect")) {
+        p.tiltToAspect = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("tiltToAngle")) {
+        p.tiltToAngle = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("scatterRatio")) {
+        p.scatterRatio = std::clamp(value.toDouble(), 0.0, 2.0);
+    } else if (key == QStringLiteral("rotationJitter")) {
+        p.rotationJitter = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("sizeJitter")) {
+        p.sizeJitter = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("opacityJitter")) {
+        p.opacityJitter = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("smudgeLength")) {
+        p.smudgeLength = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("colorRate")) {
+        p.colorRate = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("wetDilution")) {
+        p.wetDilution = std::clamp(value.toDouble(), 0.0, 1.0);
+    }
+
+    applyCurrentPreset();
+    if (!isFactoryPresetId(p.id)) {
+        saveUserPresetsToDisk();
+    }
+    emit brushChanged();
+}
+
+void CanvasViewportItem::resetActiveBrushToFactory() {
+    if (m_activePresetIndex < 0 || m_activePresetIndex >= static_cast<int>(m_presets.size())) return;
+    auto& cur = m_presets[static_cast<std::size_t>(m_activePresetIndex)];
+    for (const auto& fp : m_factoryPresets) {
+        if (fp.id == cur.id) {
+            cur = fp;
+            selectPreset(m_activePresetIndex);
+            m_statusText = QStringLiteral("Pincel restablecido: %1").arg(QString::fromStdString(cur.name));
+            emit telemetryChanged();
+            return;
+        }
+    }
+    cur.canvasAbsorption = 1.0;
+    cur.tipGrainScale = 1.0;
+    cur.tipGrainContrast = 1.0;
+    cur.scatterRatio = 0.0;
+    cur.rotationJitter = 0.0;
+    cur.sizeJitter = 0.0;
+    cur.opacityJitter = 0.0;
+    selectPreset(m_activePresetIndex);
+}
+
+bool CanvasViewportItem::duplicateActiveBrush(const QString& newName) {
+    if (m_activePresetIndex < 0 || m_activePresetIndex >= static_cast<int>(m_presets.size())) return false;
+    BrushPreset copy = m_presets[static_cast<std::size_t>(m_activePresetIndex)];
+    copy.baseSizePx = m_activeBrushSizePx;
+    copy.opacity = m_activeOpacity;
+    copy.flow = m_activeFlow;
+    copy.hardness = m_activeHardness;
+    copy.isEraser = m_eraserMode;
+
+    QString clean = newName.trimmed();
+    if (clean.isEmpty()) {
+        clean = QString::fromStdString(copy.name) + QStringLiteral(" (Copia)");
+    }
+    copy.name = clean.toStdString();
+    copy.category = "Personalizado";
+    copy.id = "custom_" + std::to_string(QDateTime::currentMSecsSinceEpoch());
+    copy.backendType = "UserSavedV3";
+
+    m_presets.push_back(std::move(copy));
+    saveUserPresetsToDisk();
+    selectPreset(static_cast<int>(m_presets.size()) - 1);
+    m_statusText = QStringLiteral("Copia guardada: %1").arg(clean);
+    emit brushChanged();
+    emit telemetryChanged();
+    return true;
+}
+
+QVariantList CanvasViewportItem::pendingImportBatch() const {
+    QVariantList out;
+    for (int i = 0; i < static_cast<int>(m_pendingImportBatch.presets.size()); ++i) {
+        const auto& p = m_pendingImportBatch.presets[static_cast<std::size_t>(i)];
+        QVariantMap m;
+        m.insert(QStringLiteral("index"), i);
+        m.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+        m.insert(QStringLiteral("family"), QString::fromLatin1(toString(p.family)));
+        m.insert(QStringLiteral("sizePx"), std::round(p.baseSizePx));
+        m.insert(QStringLiteral("hasCustomTip"), p.customTipWidth > 0 && p.customTipHeight > 0);
+        m.insert(QStringLiteral("hasCustomGrain"), p.customGrainWidth > 0 && p.customGrainHeight > 0);
+        m.insert(QStringLiteral("sourceFormat"), QString::fromStdString(m_pendingImportBatch.sourceFormat));
+        out.push_back(m);
+    }
+    return out;
+}
+
+bool CanvasViewportItem::importFromPendingBatch(int index) {
+    if (index < 0 || index >= static_cast<int>(m_pendingImportBatch.presets.size())) return false;
+    BrushPreset p = m_pendingImportBatch.presets[static_cast<std::size_t>(index)];
+    m_presets.push_back(p);
+    saveUserPresetsToDisk();
+    selectPreset(static_cast<int>(m_presets.size()) - 1);
+
+    if (index < static_cast<int>(m_pendingImportBatch.reports.size())) {
+        m_lastExchangeReport = brushReportToVariantMap(m_pendingImportBatch.reports[static_cast<std::size_t>(index)]);
+        emit exchangeReportReady();
+    }
+    m_statusText = QStringLiteral("Importado pincel: %1").arg(QString::fromStdString(p.name));
+    emit brushChanged();
+    emit telemetryChanged();
+    return true;
+}
+
+int CanvasViewportItem::importAllPendingBatch() {
+    if (m_pendingImportBatch.presets.empty()) return 0;
+    const int firstNewIndex = static_cast<int>(m_presets.size());
+    int count = 0;
+    for (const auto& p : m_pendingImportBatch.presets) {
+        m_presets.push_back(p);
+        ++count;
+    }
+    m_pendingImportBatch.presets.clear();
+    m_pendingImportBatch.reports.clear();
+    saveUserPresetsToDisk();
+    selectPreset(firstNewIndex);
+    emit pendingImportBatchChanged();
+    m_statusText = QStringLiteral("Importados %1 pinceles al estudio").arg(count);
+    emit brushChanged();
+    emit telemetryChanged();
+    return count;
 }
 
 bool CanvasViewportItem::importBrushWithDialog() {
@@ -950,22 +1442,41 @@ bool CanvasViewportItem::importBrushWithDialog() {
     m_autosaveTimer.start();
     if (path.isEmpty()) return false;
 
-    BrushPreset imported{};
-    const PresetCompatibilityReport rep = BrushImporter::importFromFile(path.toStdString(), imported);
-    m_lastExchangeReport = brushReportToVariantMap(rep);
-    emit exchangeReportReady();
-
-    if (!rep.success) {
+    BrushImportBatch batch = BrushImporter::importBatchFromFile(path.toStdString());
+    if (!batch.success || batch.presets.empty()) {
+        PresetCompatibilityReport rep{};
+        rep.success = false;
+        rep.sourceFormat = batch.sourceFormat;
+        rep.presetName = QFileInfo(path).completeBaseName().toStdString();
+        rep.errorMessage = batch.errorMessage.empty() ? "No se pudo importar el pincel" : batch.errorMessage;
+        m_lastExchangeReport = brushReportToVariantMap(rep);
+        emit exchangeReportReady();
         m_statusText = QString::fromStdString(rep.errorMessage);
         emit telemetryChanged();
         return false;
     }
 
-    m_presets.push_back(std::move(imported));
-    const int newIndex = static_cast<int>(m_presets.size()) - 1;
-    selectPreset(newIndex);
-    m_statusText = QStringLiteral("Pincel importado: %1").arg(QString::fromStdString(rep.presetName));
-    emit brushChanged();
+    if (batch.presets.size() == 1) {
+        const PresetCompatibilityReport rep =
+            !batch.reports.empty() ? batch.reports.front() : PresetCompatibilityReport{true};
+        m_lastExchangeReport = brushReportToVariantMap(rep);
+        emit exchangeReportReady();
+
+        m_presets.push_back(std::move(batch.presets.front()));
+        saveUserPresetsToDisk();
+        selectPreset(static_cast<int>(m_presets.size()) - 1);
+        m_statusText = QStringLiteral("Pincel importado: %1").arg(QString::fromStdString(rep.presetName));
+        emit brushChanged();
+        emit telemetryChanged();
+        return true;
+    }
+
+    m_pendingImportBatch = std::move(batch);
+    emit pendingImportBatchChanged();
+    emit brushPackReady();
+    m_statusText = QStringLiteral("Paquete %1 con %2 pinceles listo")
+                       .arg(QString::fromStdString(m_pendingImportBatch.sourceFormat))
+                       .arg(m_pendingImportBatch.presets.size());
     emit telemetryChanged();
     return true;
 }
@@ -996,6 +1507,14 @@ qreal CanvasViewportItem::paperGrainStrength() const noexcept {
     return activeDoc().paperGrainStrength();
 }
 
+qreal CanvasViewportItem::paperContrast() const noexcept {
+    return activeDoc().paperContrast();
+}
+
+qreal CanvasViewportItem::paperBrightness() const noexcept {
+    return activeDoc().paperBrightness();
+}
+
 bool CanvasViewportItem::paperVisible() const noexcept {
     return activeDoc().isPaperVisible();
 }
@@ -1007,6 +1526,7 @@ void CanvasViewportItem::setPaperSurface(int type) {
                         doc.paperGrainScale(),
                         doc.paperGrainStrength());
     triggerCompositeSync(true);
+    syncBrushPreview();
     m_statusText = QStringLiteral("Soporte: %1").arg(QString::fromUtf8(displayName(static_cast<PaperSurfaceType>(clamped))));
     emit documentChanged();
     emit tabsChanged();
@@ -1015,19 +1535,41 @@ void CanvasViewportItem::setPaperSurface(int type) {
 
 void CanvasViewportItem::setPaperGrainScale(qreal scale) {
     auto& doc = activeDoc();
-    doc.setPaperSurface(doc.paperSurfaceType(), scale, doc.paperGrainStrength());
+    doc.setPaperCalibration(scale, doc.paperGrainStrength(), doc.paperContrast(), doc.paperBrightness());
     if (doc.paperSurfaceType() != PaperSurfaceType::None) {
         m_deferredCompositeTimer.start(90);
     }
+    syncBrushPreview();
     emit documentChanged();
 }
 
 void CanvasViewportItem::setPaperGrainStrength(qreal strength) {
     auto& doc = activeDoc();
-    doc.setPaperSurface(doc.paperSurfaceType(), doc.paperGrainScale(), strength);
+    doc.setPaperCalibration(doc.paperGrainScale(), strength, doc.paperContrast(), doc.paperBrightness());
     if (doc.paperSurfaceType() != PaperSurfaceType::None) {
         m_deferredCompositeTimer.start(90);
     }
+    syncBrushPreview();
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setPaperContrast(qreal contrast) {
+    auto& doc = activeDoc();
+    doc.setPaperCalibration(doc.paperGrainScale(), doc.paperGrainStrength(), contrast, doc.paperBrightness());
+    if (doc.paperSurfaceType() != PaperSurfaceType::None) {
+        m_deferredCompositeTimer.start(90);
+    }
+    syncBrushPreview();
+    emit documentChanged();
+}
+
+void CanvasViewportItem::setPaperBrightness(qreal brightness) {
+    auto& doc = activeDoc();
+    doc.setPaperCalibration(doc.paperGrainScale(), doc.paperGrainStrength(), doc.paperContrast(), brightness);
+    if (doc.paperSurfaceType() != PaperSurfaceType::None) {
+        m_deferredCompositeTimer.start(90);
+    }
+    syncBrushPreview();
     emit documentChanged();
 }
 
@@ -1035,6 +1577,7 @@ void CanvasViewportItem::togglePaperVisible() {
     auto& doc = activeDoc();
     if (doc.setPaperVisible(!doc.isPaperVisible())) {
         triggerCompositeSync(true);
+        syncBrushPreview();
         emit layersChanged();
         emit documentChanged();
     }
@@ -1191,6 +1734,7 @@ void CanvasViewportItem::emitActiveDocumentState(bool fullTextureUpload) {
     emit flipbookChanged();
     emit documentChanged();
     emit splitChanged();
+    syncBrushPreview();
     refreshTelemetryText();
     update();
 }

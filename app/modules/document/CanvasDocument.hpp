@@ -68,9 +68,12 @@ public:
 
     // Superficie física de papel anclada al documento (Doc 05)
     void setPaperSurface(PaperSurfaceType type, double scale = 1.0, double strength = 0.65);
+    void setPaperCalibration(double scale, double strength, double contrast, double brightness);
     PaperSurfaceType paperSurfaceType() const noexcept { return paperSurfaceFromString(m_meta.paperSurface); }
     double paperGrainScale() const noexcept { return m_meta.paperGrainScale; }
     double paperGrainStrength() const noexcept { return m_meta.paperGrainStrength; }
+    double paperContrast() const noexcept { return m_meta.paperContrast; }
+    double paperBrightness() const noexcept { return m_meta.paperBrightness; }
     const SurfaceSystem& surfaceSystem() const noexcept { return m_surfaceSystem; }
 
     bool isPaperVisible() const noexcept;

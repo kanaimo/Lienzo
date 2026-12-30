@@ -144,13 +144,19 @@ float SurfaceSystem::sampleHeight(PaperSurfaceType type, double docX, double doc
     return a + (b - a) * fy;
 }
 
+float SurfaceSystem::calibrateHeight(float rawHeight, double contrast, double brightness) noexcept {
+    const float c = static_cast<float>(std::clamp(contrast, 0.25, 2.5));
+    const float b = static_cast<float>(std::clamp(brightness, -0.5, 0.5));
+    return clamp01((rawHeight - 0.5f) * c + 0.5f + b);
+}
+
 float SurfaceSystem::modulateMask(PaperSurfaceType type,
                                   double docX,
                                   double docY,
                                   double scale,
                                   float rawMask,
                                   double grainStrength) const noexcept {
-    return modulateMask(type, docX, docY, scale, rawMask, grainStrength, false, 0.65f);
+    return modulateMask(type, docX, docY, scale, rawMask, grainStrength, 1.0, 0.0, false, 0.65f);
 }
 
 float SurfaceSystem::modulateMask(PaperSurfaceType type,
@@ -161,11 +167,24 @@ float SurfaceSystem::modulateMask(PaperSurfaceType type,
                                   double grainStrength,
                                   bool isWetMedium,
                                   float pressure01) const noexcept {
+    return modulateMask(type, docX, docY, scale, rawMask, grainStrength, 1.0, 0.0, isWetMedium, pressure01);
+}
+
+float SurfaceSystem::modulateMask(PaperSurfaceType type,
+                                  double docX,
+                                  double docY,
+                                  double scale,
+                                  float rawMask,
+                                  double grainStrength,
+                                  double contrast,
+                                  double brightness,
+                                  bool isWetMedium,
+                                  float pressure01) const noexcept {
     if (type == PaperSurfaceType::None || grainStrength <= 0.001) {
         return rawMask;
     }
     const float strength = clamp01(static_cast<float>(grainStrength));
-    const float height = sampleHeight(type, docX, docY, scale);
+    const float height = calibrateHeight(sampleHeight(type, docX, docY, scale), contrast, brightness);
     const float press = clamp01(pressure01);
 
     if (isWetMedium) {
@@ -178,7 +197,7 @@ float SurfaceSystem::modulateMask(PaperSurfaceType type,
         return clamp01(rawMask * (leak + (1.0f - leak) * wetFactor));
     }
 
-    // Medios secos (grafito, carboncillo, tinta texturizada):
+    // Medios secos (grafito, carboncillo, tiza, crayón):
     // Mayor presión empuja el pigmento hacia los valles; poca presión y bordes suaves
     // quedan retenidos exclusivamente en las crestas del papel.
     const float cutoff = (1.0f - rawMask) * (1.05f - press * 0.30f);
@@ -193,12 +212,18 @@ ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(PaperSurfaceType type,
                                                 int docY,
                                                 ColorRGBA8 baseColor,
                                                 double visualStrength,
-                                                double scale) const noexcept {
+                                                double scale,
+                                                double contrast,
+                                                double brightness) const noexcept {
     if (type == PaperSurfaceType::None || visualStrength <= 0.001) {
         return baseColor;
     }
-    const float h = sampleHeight(type, static_cast<double>(docX), static_cast<double>(docY), scale);
-    const float hDiag = sampleHeight(type, static_cast<double>(docX) - scale, static_cast<double>(docY) - scale, scale);
+    const float h = calibrateHeight(
+        sampleHeight(type, static_cast<double>(docX), static_cast<double>(docY), scale),
+        contrast, brightness);
+    const float hDiag = calibrateHeight(
+        sampleHeight(type, static_cast<double>(docX) - scale, static_cast<double>(docY) - scale, scale),
+        contrast, brightness);
     const float relief = (h - 0.5f) * 1.15f + (h - hDiag) * 1.35f;
     const float offset = relief * static_cast<float>(visualStrength) * 255.0f;
     auto clampCh = [](float v) noexcept -> std::uint8_t {

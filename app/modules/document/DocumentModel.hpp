@@ -29,6 +29,8 @@ struct DocumentMetadata {
     std::string paperSurface = "None";
     double paperGrainScale = 1.0;
     double paperGrainStrength = 0.65;
+    double paperContrast = 1.0;
+    double paperBrightness = 0.0;
 };
 
 struct LayerNode {

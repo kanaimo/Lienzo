@@ -36,7 +36,8 @@ enum class TipKind {
     BitmapBristle = 2,
     ProceduralEllipse = 3,
     BitmapCharcoal = 4,
-    CustomBitmap = 5
+    CustomBitmap = 5,
+    BitmapChalk = 6
 };
 
 inline const char* toString(TipKind t) noexcept {
@@ -47,15 +48,17 @@ inline const char* toString(TipKind t) noexcept {
         case TipKind::ProceduralEllipse: return "ProceduralEllipse";
         case TipKind::BitmapCharcoal: return "BitmapCharcoal";
         case TipKind::CustomBitmap: return "CustomBitmap";
+        case TipKind::BitmapChalk: return "BitmapChalk";
         default: return "Unknown";
     }
 }
 
 struct BrushPreset {
     std::string id;
-    int schemaVersion = 2;
+    int schemaVersion = 3;
     std::string name;
-    std::string backendType = "NativeRasterV2";
+    std::string category = "Dibujo";
+    std::string backendType = "NativeRasterV3";
     BrushFamily family = BrushFamily::Inking;
 
     double baseSizePx = 18.0;
@@ -74,9 +77,18 @@ struct BrushPreset {
     int customTipHeight = 0;
     std::vector<float> customTipAlpha;
 
+    // Textura Dual: absorción universal del lienzo + textura propia del material del pincel
     bool hasPaperGrain = false;
-    double grainScale = 1.0;
-    double grainStrength = 0.0;
+    double canvasAbsorption = 1.0;     // 0..1.5: peso de absorción del soporte del lienzo global
+    double grainScale = 1.0;           // Escala del grano del pincel
+    double grainStrength = 0.0;        // Fuerza de grano legado / acoplamiento
+    double tipGrainStrength = 0.0;     // 0..1: textura propia del material (tiza/crayón/grafito/patrón)
+    double tipGrainScale = 1.0;        // 0.25..4.0: escala de la textura propia del pincel
+    double tipGrainContrast = 1.0;     // 0.25..2.5: contraste interno del grano del pincel
+    int customGrainWidth = 0;          // Patrón/textura bitmap embebido (.kpp / .abr patt)
+    int customGrainHeight = 0;
+    std::vector<float> customGrainAlpha;
+
     double scatterRatio = 0.0;
     double rotationJitter = 0.0;
     double sizeJitter = 0.0;
@@ -88,6 +100,7 @@ struct BrushPreset {
 
     double smudgeLength = 0.0;
     double colorRate = 1.0;
+    double wetDilution = 0.0;          // 0..1: dilución húmeda y halo/granulación en bordes
 
     std::uint64_t seed = 0x9E3779B97F4A7C15ULL;
 

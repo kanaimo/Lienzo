@@ -1,10 +1,15 @@
 #include "BrushImporter.hpp"
 
+#include "miniz.h"
+#include "sqlite3.h"
+
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -15,7 +20,330 @@ namespace studio {
 
 namespace {
 
-// Parser JSON minimalista autocontenido (C++20 puro, compatible MSVC/GCC/Clang) para leer presets MyPaint .myb
+inline float clamp01f(float v) noexcept {
+    return std::max(0.0f, std::min(1.0f, v));
+}
+
+std::string toLower(std::string s) {
+    for (char& ch : s) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return s;
+}
+
+std::string trim(const std::string& s) {
+    std::size_t b = 0;
+    while (b < s.size() && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+    std::size_t e = s.size();
+    while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
+    return s.substr(b, e - b);
+}
+
+std::uint16_t readBe16(const std::uint8_t* p) noexcept {
+    return static_cast<std::uint16_t>((static_cast<std::uint16_t>(p[0]) << 8) | p[1]);
+}
+
+std::int16_t readBeI16(const std::uint8_t* p) noexcept {
+    return static_cast<std::int16_t>(readBe16(p));
+}
+
+std::uint32_t readBe32(const std::uint8_t* p) noexcept {
+    return (static_cast<std::uint32_t>(p[0]) << 24) |
+           (static_cast<std::uint32_t>(p[1]) << 16) |
+           (static_cast<std::uint32_t>(p[2]) << 8) |
+           static_cast<std::uint32_t>(p[3]);
+}
+
+std::int32_t readBeI32(const std::uint8_t* p) noexcept {
+    return static_cast<std::int32_t>(readBe32(p));
+}
+
+double readBeDouble(const std::uint8_t* p) noexcept {
+    std::uint64_t u = 0;
+    for (int i = 0; i < 8; ++i) {
+        u = (u << 8) | static_cast<std::uint64_t>(p[i]);
+    }
+    double d = 0.0;
+    std::memcpy(&d, &u, sizeof(d));
+    return d;
+}
+
+bool readFileBytes(const std::string& path, std::vector<std::uint8_t>& out) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    out.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return !out.empty();
+}
+
+std::vector<std::uint8_t> base64Decode(const std::string& in) {
+    static constexpr int kInv[256] = {
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
+        52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
+        -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
+        15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+        -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
+        41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+    };
+
+    std::vector<std::uint8_t> out;
+    out.reserve((in.size() * 3) / 4);
+    std::uint32_t val = 0;
+    int valb = -8;
+    for (unsigned char c : in) {
+        if (std::isspace(c) || c == '=') continue;
+        const int d = kInv[c];
+        if (d == -1) continue;
+        val = (val << 6) + static_cast<std::uint32_t>(d);
+        valb += 6;
+        if (valb >= 0) {
+            out.push_back(static_cast<std::uint8_t>((val >> valb) & 0xFFu));
+            valb -= 8;
+        }
+    }
+    return out;
+}
+
+bool zlibDecompress(const std::uint8_t* src, std::size_t srcLen, std::vector<std::uint8_t>& out, std::size_t maxOut = 32ULL * 1024ULL * 1024ULL) {
+    if (!src || srcLen == 0) return false;
+    mz_stream stream{};
+    stream.next_in = src;
+    stream.avail_in = static_cast<unsigned int>(srcLen);
+    if (mz_inflateInit(&stream) != MZ_OK) return false;
+
+    out.clear();
+    std::array<std::uint8_t, 16384> chunk{};
+    int status = MZ_OK;
+    do {
+        stream.next_out = chunk.data();
+        stream.avail_out = static_cast<unsigned int>(chunk.size());
+        status = mz_inflate(&stream, MZ_NO_FLUSH);
+        if (status != MZ_OK && status != MZ_STREAM_END) {
+            mz_inflateEnd(&stream);
+            return false;
+        }
+        const std::size_t produced = chunk.size() - static_cast<std::size_t>(stream.avail_out);
+        if (out.size() + produced > maxOut) {
+            mz_inflateEnd(&stream);
+            return false;
+        }
+        out.insert(out.end(), chunk.data(), chunk.data() + produced);
+    } while (status != MZ_STREAM_END);
+
+    mz_inflateEnd(&stream);
+    return true;
+}
+
+inline std::uint8_t paethPredictor(int a, int b, int c) noexcept {
+    const int p = a + b - c;
+    const int pa = std::abs(p - a);
+    const int pb = std::abs(p - b);
+    const int pc = std::abs(p - c);
+    if (pa <= pb && pa <= pc) return static_cast<std::uint8_t>(a);
+    if (pb <= pc) return static_cast<std::uint8_t>(b);
+    return static_cast<std::uint8_t>(c);
+}
+
+void downsampleMaskMax256(const std::vector<float>& src,
+                          int srcW,
+                          int srcH,
+                          std::vector<float>& dst,
+                          int& dstW,
+                          int& dstH) {
+    if (srcW <= 0 || srcH <= 0 || src.size() < static_cast<std::size_t>(srcW) * static_cast<std::size_t>(srcH)) {
+        dstW = 0;
+        dstH = 0;
+        dst.clear();
+        return;
+    }
+    if (srcW <= 256 && srcH <= 256) {
+        dst = src;
+        dstW = srcW;
+        dstH = srcH;
+        return;
+    }
+    const double scale = 256.0 / static_cast<double>(std::max(srcW, srcH));
+    dstW = std::max(1, static_cast<int>(std::lround(srcW * scale)));
+    dstH = std::max(1, static_cast<int>(std::lround(srcH * scale)));
+    dst.resize(static_cast<std::size_t>(dstW) * static_cast<std::size_t>(dstH));
+
+    for (int y = 0; y < dstH; ++y) {
+        const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(srcH) / static_cast<float>(dstH) - 0.5f;
+        const int y0 = std::clamp(static_cast<int>(std::floor(sy)), 0, srcH - 1);
+        const int y1 = std::clamp(y0 + 1, 0, srcH - 1);
+        const float fy = clamp01f(sy - static_cast<float>(y0));
+        for (int x = 0; x < dstW; ++x) {
+            const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(srcW) / static_cast<float>(dstW) - 0.5f;
+            const int x0 = std::clamp(static_cast<int>(std::floor(sx)), 0, srcW - 1);
+            const int x1 = std::clamp(x0 + 1, 0, srcW - 1);
+            const float fx = clamp01f(sx - static_cast<float>(x0));
+            const float v00 = src[static_cast<std::size_t>(y0 * srcW + x0)];
+            const float v10 = src[static_cast<std::size_t>(y0 * srcW + x1)];
+            const float v01 = src[static_cast<std::size_t>(y1 * srcW + x0)];
+            const float v11 = src[static_cast<std::size_t>(y1 * srcW + x1)];
+            const float a = v00 + (v10 - v00) * fx;
+            const float b = v01 + (v11 - v01) * fx;
+            dst[static_cast<std::size_t>(y * dstW + x)] = clamp01f(a + (b - a) * fy);
+        }
+    }
+}
+
+bool decodePngToAlpha(const std::uint8_t* pngData,
+                      std::size_t pngSize,
+                      std::vector<float>& outAlpha,
+                      int& outW,
+                      int& outH,
+                      bool invertIfBrightOpaque = true) {
+    outAlpha.clear();
+    outW = 0;
+    outH = 0;
+    if (!pngData || pngSize < 33) return false;
+    static constexpr std::uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    if (std::memcmp(pngData, kPngSig, 8) != 0) return false;
+
+    std::uint32_t w = 0, h = 0;
+    std::uint8_t bitDepth = 8, colorType = 0, interlace = 0;
+    bool hasIhdr = false;
+    std::vector<std::uint8_t> plte;
+    std::vector<std::uint8_t> idat;
+
+    std::size_t pos = 8;
+    while (pos + 12 <= pngSize) {
+        const std::uint32_t len = readBe32(pngData + pos);
+        const std::uint32_t type = readBe32(pngData + pos + 4);
+        pos += 8;
+        if (pos + len + 4 > pngSize) return false;
+        const std::uint8_t* chunk = pngData + pos;
+
+        if (type == 0x49484452u && len >= 13) { // IHDR
+            w = readBe32(chunk);
+            h = readBe32(chunk + 4);
+            bitDepth = chunk[8];
+            colorType = chunk[9];
+            interlace = chunk[12];
+            hasIhdr = true;
+            if (w == 0 || h == 0 || w > 4096 || h > 4096 || interlace != 0 ||
+                (bitDepth != 8 && bitDepth != 16)) {
+                return false;
+            }
+        } else if (type == 0x504C5445u) { // PLTE
+            plte.assign(chunk, chunk + len);
+        } else if (type == 0x49444154u) { // IDAT
+            idat.insert(idat.end(), chunk, chunk + len);
+        } else if (type == 0x49454E44u) { // IEND
+            break;
+        }
+        pos += len + 4;
+    }
+
+    if (!hasIhdr || idat.empty()) return false;
+
+    int channels = 0;
+    switch (colorType) {
+        case 0: channels = 1; break; // Gray
+        case 2: channels = 3; break; // RGB
+        case 3: channels = 1; break; // Indexed
+        case 4: channels = 2; break; // Gray + Alpha
+        case 6: channels = 4; break; // RGBA
+        default: return false;
+    }
+    const int bytesPerSample = (bitDepth == 16) ? 2 : 1;
+    const int bpp = channels * bytesPerSample;
+    const std::size_t rowBytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(bpp);
+
+    std::vector<std::uint8_t> raw;
+    if (!zlibDecompress(idat.data(), idat.size(), raw, (rowBytes + 1) * static_cast<std::size_t>(h) + 64)) {
+        return false;
+    }
+    if (raw.size() < (rowBytes + 1) * static_cast<std::size_t>(h)) return false;
+
+    std::vector<std::uint8_t> prevRow(rowBytes, 0);
+    std::vector<std::uint8_t> curRow(rowBytes, 0);
+    std::vector<float> fullAlpha(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0.0f);
+    std::vector<float> fullLum(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0.0f);
+    float minAlpha = 1.0f;
+
+    for (std::uint32_t y = 0; y < h; ++y) {
+        const std::size_t rowStart = static_cast<std::size_t>(y) * (rowBytes + 1);
+        const std::uint8_t filter = raw[rowStart];
+        const std::uint8_t* srcRow = &raw[rowStart + 1];
+
+        for (std::size_t i = 0; i < rowBytes; ++i) {
+            const int x = srcRow[i];
+            const int a = (i >= static_cast<std::size_t>(bpp)) ? curRow[i - static_cast<std::size_t>(bpp)] : 0;
+            const int b = prevRow[i];
+            const int c = (i >= static_cast<std::size_t>(bpp)) ? prevRow[i - static_cast<std::size_t>(bpp)] : 0;
+            std::uint8_t recon = 0;
+            switch (filter) {
+                case 0: recon = static_cast<std::uint8_t>(x); break;
+                case 1: recon = static_cast<std::uint8_t>((x + a) & 0xFF); break;
+                case 2: recon = static_cast<std::uint8_t>((x + b) & 0xFF); break;
+                case 3: recon = static_cast<std::uint8_t>((x + ((a + b) >> 1)) & 0xFF); break;
+                case 4: recon = static_cast<std::uint8_t>((x + paethPredictor(a, b, c)) & 0xFF); break;
+                default: recon = static_cast<std::uint8_t>(x); break;
+            }
+            curRow[i] = recon;
+        }
+
+        for (std::uint32_t x = 0; x < w; ++x) {
+            const std::size_t pOff = static_cast<std::size_t>(x) * static_cast<std::size_t>(bpp);
+            const std::size_t pxIdx = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+            float lum = 0.0f;
+            float a = 1.0f;
+            if (colorType == 0) {
+                lum = static_cast<float>(curRow[pOff]) / 255.0f;
+                a = 1.0f;
+            } else if (colorType == 2) {
+                const float r = static_cast<float>(curRow[pOff]) / 255.0f;
+                const float g = static_cast<float>(curRow[pOff + bytesPerSample]) / 255.0f;
+                const float b = static_cast<float>(curRow[pOff + 2 * bytesPerSample]) / 255.0f;
+                lum = 0.299f * r + 0.587f * g + 0.114f * b;
+            } else if (colorType == 3) {
+                const std::size_t pi = static_cast<std::size_t>(curRow[pOff]) * 3ULL;
+                if (pi + 2 < plte.size()) {
+                    lum = (0.299f * plte[pi] + 0.587f * plte[pi + 1] + 0.114f * plte[pi + 2]) / 255.0f;
+                }
+            } else if (colorType == 4) {
+                lum = static_cast<float>(curRow[pOff]) / 255.0f;
+                a = static_cast<float>(curRow[pOff + bytesPerSample]) / 255.0f;
+            } else if (colorType == 6) {
+                const float r = static_cast<float>(curRow[pOff]) / 255.0f;
+                const float g = static_cast<float>(curRow[pOff + bytesPerSample]) / 255.0f;
+                const float b = static_cast<float>(curRow[pOff + 2 * bytesPerSample]) / 255.0f;
+                lum = 0.299f * r + 0.587f * g + 0.114f * b;
+                a = static_cast<float>(curRow[pOff + 3 * bytesPerSample]) / 255.0f;
+            }
+            fullLum[pxIdx] = lum;
+            fullAlpha[pxIdx] = a;
+            if (a < minAlpha) minAlpha = a;
+        }
+        std::swap(prevRow, curRow);
+    }
+
+    // Si el PNG no tiene canal alfa real (opaco por completo), las puntas negras sobre blanco
+    // usan (1.0 - luminancia) como máscara, salvo si el borde ya es oscuro (caso máscara invertida).
+    if (minAlpha > 0.98f && invertIfBrightOpaque) {
+        const float cornerLum = (fullLum.front() + fullLum[w - 1] + fullLum.back()) / 3.0f;
+        const bool whiteBg = (cornerLum > 0.5f);
+        for (std::size_t i = 0; i < fullAlpha.size(); ++i) {
+            fullAlpha[i] = whiteBg ? clamp01f(1.0f - fullLum[i]) : clamp01f(fullLum[i]);
+        }
+    }
+
+    downsampleMaskMax256(fullAlpha, static_cast<int>(w), static_cast<int>(h), outAlpha, outW, outH);
+    return (outW > 0 && outH > 0);
+}
+
+// Parser JSON minimalista autocontenido (C++20 puro) para leer presets MyPaint .myb
 struct JsonValue;
 using JsonArray = std::vector<JsonValue>;
 using JsonObject = std::map<std::string, JsonValue>;
@@ -73,34 +401,25 @@ private:
             out.strVal = std::move(s);
             return true;
         }
-        if (ch == 't') {
-            if (m_src.compare(m_pos, 4, "true") == 0) {
-                m_pos += 4;
-                out = JsonValue{};
-                out.kind = JsonValue::Kind::Bool;
-                out.boolVal = true;
-                return true;
-            }
-            return false;
+        if (ch == 't' && m_src.compare(m_pos, 4, "true") == 0) {
+            m_pos += 4;
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::Bool;
+            out.boolVal = true;
+            return true;
         }
-        if (ch == 'f') {
-            if (m_src.compare(m_pos, 5, "false") == 0) {
-                m_pos += 5;
-                out = JsonValue{};
-                out.kind = JsonValue::Kind::Bool;
-                out.boolVal = false;
-                return true;
-            }
-            return false;
+        if (ch == 'f' && m_src.compare(m_pos, 5, "false") == 0) {
+            m_pos += 5;
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::Bool;
+            out.boolVal = false;
+            return true;
         }
-        if (ch == 'n') {
-            if (m_src.compare(m_pos, 4, "null") == 0) {
-                m_pos += 4;
-                out = JsonValue{};
-                out.kind = JsonValue::Kind::Null;
-                return true;
-            }
-            return false;
+        if (ch == 'n' && m_src.compare(m_pos, 4, "null") == 0) {
+            m_pos += 4;
+            out = JsonValue{};
+            out.kind = JsonValue::Kind::Null;
+            return true;
         }
         return parseNumber(out);
     }
@@ -228,22 +547,472 @@ private:
     std::size_t m_pos = 0;
 };
 
-std::uint32_t readBe32(const std::uint8_t* p) noexcept {
-    return (static_cast<std::uint32_t>(p[0]) << 24) |
-           (static_cast<std::uint32_t>(p[1]) << 16) |
-           (static_cast<std::uint32_t>(p[2]) << 8) |
-           static_cast<std::uint32_t>(p[3]);
+// =========================================================================
+// PHOTOSHOP .ABR HELPERS (v1/v2 y v6+ 8BIM samp / desc / patt)
+// =========================================================================
+bool decodePackBitsAbrImage(const std::uint8_t* data,
+                            std::size_t dataLen,
+                            int width,
+                            int height,
+                            int depth,
+                            bool compressed,
+                            std::vector<float>& outAlpha,
+                            int& outW,
+                            int& outH) {
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || (depth != 8 && depth != 16)) {
+        return false;
+    }
+    const int bytesPerSample = (depth == 16) ? 2 : 1;
+    const std::size_t rowBytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(bytesPerSample);
+    std::vector<float> full(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0.0f);
+
+    if (!compressed) {
+        if (dataLen < rowBytes * static_cast<std::size_t>(height)) return false;
+        for (int y = 0; y < height; ++y) {
+            const std::uint8_t* r = data + static_cast<std::size_t>(y) * rowBytes;
+            for (int x = 0; x < width; ++x) {
+                const float v = (depth == 8)
+                    ? static_cast<float>(r[x]) / 255.0f
+                    : static_cast<float>(readBe16(r + x * 2)) / 65535.0f;
+                full[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = clamp01f(v);
+            }
+        }
+        downsampleMaskMax256(full, width, height, outAlpha, outW, outH);
+        return true;
+    }
+
+    const std::size_t tableSize = static_cast<std::size_t>(height) * 2ULL;
+    if (dataLen < tableSize) return false;
+
+    std::size_t pos = tableSize;
+    std::vector<std::uint8_t> rowBuf(rowBytes, 0);
+    for (int y = 0; y < height; ++y) {
+        const std::uint16_t packedLen = readBe16(data + static_cast<std::size_t>(y) * 2ULL);
+        if (pos + packedLen > dataLen) return false;
+
+        std::fill(rowBuf.begin(), rowBuf.end(), 0);
+        const std::uint8_t* rSrc = data + pos;
+        std::size_t rp = 0;
+        std::size_t wp = 0;
+        while (rp < packedLen && wp < rowBytes) {
+            const std::int8_t n = static_cast<std::int8_t>(rSrc[rp++]);
+            if (n >= 0) {
+                const std::size_t count = static_cast<std::size_t>(n) + 1ULL;
+                const std::size_t avail = std::min(count, packedLen - rp);
+                const std::size_t copyCount = std::min(avail, rowBytes - wp);
+                if (copyCount > 0) {
+                    std::memcpy(&rowBuf[wp], &rSrc[rp], copyCount);
+                }
+                rp += avail;
+                wp += copyCount;
+            } else if (n != -128) {
+                const std::size_t count = static_cast<std::size_t>(1 - static_cast<int>(n));
+                if (rp >= packedLen) break;
+                const std::uint8_t val = rSrc[rp++];
+                const std::size_t fillCount = std::min(count, rowBytes - wp);
+                if (fillCount > 0) {
+                    std::memset(&rowBuf[wp], val, fillCount);
+                }
+                wp += fillCount;
+            }
+        }
+        pos += packedLen;
+
+        for (int x = 0; x < width; ++x) {
+            const float v = (depth == 8)
+                ? static_cast<float>(rowBuf[static_cast<std::size_t>(x)]) / 255.0f
+                : static_cast<float>(readBe16(&rowBuf[static_cast<std::size_t>(x * 2)])) / 65535.0f;
+            full[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = clamp01f(v);
+        }
+    }
+
+    downsampleMaskMax256(full, width, height, outAlpha, outW, outH);
+    return true;
 }
 
-std::string toLower(std::string s) {
-    for (char& ch : s) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+struct AbrSampleTip {
+    std::string uuid;
+    std::string name;
+    int width = 0;
+    int height = 0;
+    std::vector<float> alpha;
+};
+
+struct AbrParsedPreset {
+    std::string name;
+    std::string sampledUuid;
+    double diameterPx = 32.0;
+    double spacingRatio = 0.14;
+    double hardness = 0.75;
+    double angleDeg = 0.0;
+    double aspectRatio = 1.0;
+    double scatterRatio = 0.0;
+    bool pressureSize = false;
+    bool pressureOpacity = false;
+    bool tiltDynamics = false;
+    bool hasTexture = false;
+    double texScale = 1.0;
+};
+
+bool isAsciiUuidLike(const std::uint8_t* p, std::size_t n) noexcept {
+    if (n < 36) return false;
+    for (std::size_t i = 0; i < 36; ++i) {
+        const char ch = static_cast<char>(p[i]);
+        const bool ok = (ch == '-') ||
+                        (ch >= '0' && ch <= '9') ||
+                        (ch >= 'a' && ch <= 'f') ||
+                        (ch >= 'A' && ch <= 'F');
+        if (!ok) return false;
     }
-    return s;
+    return true;
+}
+
+void parseAbrSampBlock(const std::uint8_t* block,
+                       std::size_t blockLen,
+                       std::uint16_t minorVer,
+                       std::vector<AbrSampleTip>& outTips) {
+    std::size_t pos = 0;
+    int idx = 0;
+    while (pos + 4 <= blockLen) {
+        const std::uint32_t itemLen = readBe32(block + pos);
+        pos += 4;
+        if (itemLen == 0 || pos + itemLen > blockLen) break;
+
+        const std::uint8_t* item = block + pos;
+        const std::size_t paddedLen = (itemLen + 3ULL) & ~3ULL;
+        pos += std::min(paddedLen, blockLen - pos);
+
+        AbrSampleTip tip{};
+        tip.name = "Punta ABR " + std::to_string(++idx);
+
+        // Detectar UUID ASCII de 36 caracteres dentro de los primeros 64 bytes
+        for (std::size_t s = 0; s + 36 <= std::min<std::size_t>(itemLen, 64); ++s) {
+            if (isAsciiUuidLike(item + s, itemLen - s)) {
+                tip.uuid.assign(reinterpret_cast<const char*>(item + s), 36);
+                break;
+            }
+        }
+
+        // Probar desplazamiento estándar (v6.1 = 47, v6.2 = 301) y respaldo por validación estructural
+        auto tryOffset = [&](std::size_t hdrOff) -> bool {
+            if (hdrOff + 19 > itemLen) return false;
+            const std::int32_t top = readBeI32(item + hdrOff);
+            const std::int32_t left = readBeI32(item + hdrOff + 4);
+            const std::int32_t bottom = readBeI32(item + hdrOff + 8);
+            const std::int32_t right = readBeI32(item + hdrOff + 12);
+            const std::uint16_t depth = readBe16(item + hdrOff + 16);
+            const std::uint8_t compr = item[hdrOff + 18];
+
+            const std::int64_t w64 = static_cast<std::int64_t>(right) - static_cast<std::int64_t>(left);
+            const std::int64_t h64 = static_cast<std::int64_t>(bottom) - static_cast<std::int64_t>(top);
+            if (w64 <= 0 || h64 <= 0 || w64 > 4096 || h64 > 4096) return false;
+            if (depth != 8 && depth != 16) return false;
+            if (compr != 0 && compr != 1) return false;
+
+            const int w = static_cast<int>(w64);
+            const int h = static_cast<int>(h64);
+            const std::size_t imgOff = hdrOff + 19;
+            const std::size_t rem = itemLen - imgOff;
+
+            if (compr == 0) {
+                const std::size_t need = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * (depth == 16 ? 2ULL : 1ULL);
+                if (rem < need || rem > need + 16) return false;
+            } else {
+                const std::size_t tableSize = static_cast<std::size_t>(h) * 2ULL;
+                if (rem < tableSize) return false;
+                std::size_t sumRows = 0;
+                for (int r = 0; r < h; ++r) {
+                    const std::uint16_t rl = readBe16(item + imgOff + static_cast<std::size_t>(r) * 2ULL);
+                    if (rl == 0 || rl > static_cast<std::uint16_t>(w * 4 + 32)) return false;
+                    sumRows += rl;
+                }
+                if (tableSize + sumRows > rem || (rem - (tableSize + sumRows)) > 16) return false;
+            }
+
+            return decodePackBitsAbrImage(item + imgOff, rem, w, h, depth, compr == 1, tip.alpha, tip.width, tip.height);
+        };
+
+        bool decoded = false;
+        const std::array<std::size_t, 3> candidates = (minorVer >= 2)
+            ? std::array<std::size_t, 3>{301, 47, 264}
+            : std::array<std::size_t, 3>{47, 301, 43};
+        for (std::size_t off : candidates) {
+            if (tryOffset(off)) {
+                decoded = true;
+                break;
+            }
+        }
+        if (!decoded) {
+            const std::size_t scanLim = (itemLen > 24) ? std::min<std::size_t>(itemLen - 19, 360) : 0;
+            for (std::size_t off = 36; off <= scanLim; ++off) {
+                if (tryOffset(off)) {
+                    decoded = true;
+                    break;
+                }
+            }
+        }
+
+        if (decoded && !tip.alpha.empty()) {
+            outTips.push_back(std::move(tip));
+        }
+    }
+}
+
+class AbrDescReader {
+public:
+    AbrDescReader(const std::uint8_t* data, std::size_t size) : m_d(data), m_n(size) {}
+
+    std::vector<AbrParsedPreset> parse() {
+        std::vector<AbrParsedPreset> result;
+        if (m_n < 16) return result;
+        // La cabecera del bloque desc en .abr empieza con uint32 version (=16)
+        m_pos = 4;
+        skipUnicodeString(); // descriptor root name
+        skipClassId();
+        const std::uint32_t count = readU32();
+        for (std::uint32_t i = 0; i < count && m_pos < m_n; ++i) {
+            const std::string key = readKey();
+            const std::string type = readTag4();
+            if (key == "Brsh" && type == "VlLs") {
+                const std::uint32_t listLen = readU32();
+                for (std::uint32_t b = 0; b < listLen && m_pos < m_n; ++b) {
+                    const std::string elemType = readTag4();
+                    if (elemType == "Objc") {
+                        AbrParsedPreset preset{};
+                        parsePresetObject(preset);
+                        if (!preset.name.empty() || !preset.sampledUuid.empty() || preset.diameterPx > 0.0) {
+                            result.push_back(std::move(preset));
+                        }
+                    } else {
+                        skipValue(elemType);
+                    }
+                }
+            } else {
+                skipValue(type);
+            }
+        }
+        return result;
+    }
+
+private:
+    std::uint32_t readU32() noexcept {
+        if (m_pos + 4 > m_n) { m_pos = m_n; return 0; }
+        const std::uint32_t v = readBe32(m_d + m_pos);
+        m_pos += 4;
+        return v;
+    }
+
+    double readF64() noexcept {
+        if (m_pos + 8 > m_n) { m_pos = m_n; return 0.0; }
+        const double v = readBeDouble(m_d + m_pos);
+        m_pos += 8;
+        return v;
+    }
+
+    std::string readTag4() {
+        if (m_pos + 4 > m_n) { m_pos = m_n; return {}; }
+        std::string s(reinterpret_cast<const char*>(m_d + m_pos), 4);
+        m_pos += 4;
+        return s;
+    }
+
+    std::string readKey() {
+        const std::uint32_t len = readU32();
+        if (len == 0) return readTag4();
+        if (m_pos + len > m_n) { m_pos = m_n; return {}; }
+        std::string s(reinterpret_cast<const char*>(m_d + m_pos), len);
+        m_pos += len;
+        return s;
+    }
+
+    std::string readUnicodeString() {
+        const std::uint32_t chars = readU32();
+        if (chars == 0 || m_pos + static_cast<std::size_t>(chars) * 2ULL > m_n) {
+            if (m_pos + static_cast<std::size_t>(chars) * 2ULL > m_n) m_pos = m_n;
+            return {};
+        }
+        std::string ascii;
+        ascii.reserve(chars);
+        for (std::uint32_t i = 0; i < chars; ++i) {
+            const std::uint16_t ch = readBe16(m_d + m_pos);
+            m_pos += 2;
+            if (ch == 0) continue;
+            ascii.push_back((ch < 128) ? static_cast<char>(ch) : '?');
+        }
+        return ascii;
+    }
+
+    std::string readStringVal() {
+        const std::uint32_t len = readU32();
+        if (len == 0 || m_pos + len > m_n) {
+            if (m_pos + len > m_n) m_pos = m_n;
+            return {};
+        }
+        std::string s(reinterpret_cast<const char*>(m_d + m_pos), len);
+        m_pos += len;
+        if (!s.empty() && s.back() == '\0') s.pop_back();
+        return s;
+    }
+
+    void skipUnicodeString() { (void)readUnicodeString(); }
+    void skipClassId() {
+        skipUnicodeString();
+        (void)readKey();
+    }
+
+    void parsePresetObject(AbrParsedPreset& out, const std::string& scope = "") {
+        skipClassId();
+        const std::uint32_t count = readU32();
+        for (std::uint32_t i = 0; i < count && m_pos < m_n; ++i) {
+            const std::string key = readKey();
+            const std::string type = readTag4();
+
+            if (key == "Nm  " && type == "TEXT" && scope.empty()) {
+                out.name = readUnicodeString();
+            } else if (key == "Brsh" && type == "Objc") {
+                parsePresetObject(out, "Brsh");
+            } else if (key == "sampledData" && type == "TEXT") {
+                out.sampledUuid = readStringVal();
+            } else if (key == "Dmtr" && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                out.diameterPx = readF64();
+            } else if (key == "Spcn" && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                out.spacingRatio = std::clamp(readF64() / 100.0, 0.03, 1.5);
+            } else if (key == "Hrdn" && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                out.hardness = std::clamp(readF64() / 100.0, 0.02, 1.0);
+            } else if (key == "Angl" && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                out.angleDeg = readF64();
+            } else if (key == "Rndn" && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                out.aspectRatio = std::clamp(readF64() / 100.0, 0.12, 1.0);
+            } else if ((key == "scatter" || key == "Sctr") && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                out.scatterRatio = std::clamp(readF64() / 100.0, 0.0, 1.5);
+            } else if (key == "useTexture" && type == "bool") {
+                if (m_pos < m_n) out.hasTexture = (m_d[m_pos++] != 0);
+            } else if ((key == "Scl " || key == "textureScale") && (type == "UntF" || type == "doub")) {
+                if (type == "UntF") (void)readTag4();
+                if (scope == "Txtr" || out.hasTexture) {
+                    out.texScale = std::clamp(readF64() / 100.0, 0.25, 4.0);
+                }
+            } else if (key == "bVTy" && type == "long") {
+                const std::uint32_t ctrl = readU32();
+                if (ctrl == 2) {
+                    if (scope == "szVr") out.pressureSize = true;
+                    else if (scope == "opVr") out.pressureOpacity = true;
+                } else if (ctrl == 3) {
+                    out.tiltDynamics = true;
+                }
+            } else if ((key == "szVr" || key == "opVr" || key == "Txtr") && type == "Objc") {
+                parsePresetObject(out, key);
+            } else {
+                skipValue(type);
+            }
+        }
+    }
+
+    void skipValue(const std::string& type) {
+        if (m_pos >= m_n) return;
+        if (type == "Objc" || type == "GlbO") {
+            skipClassId();
+            const std::uint32_t c = readU32();
+            for (std::uint32_t i = 0; i < c && m_pos < m_n; ++i) {
+                (void)readKey();
+                skipValue(readTag4());
+            }
+        } else if (type == "VlLs") {
+            const std::uint32_t c = readU32();
+            for (std::uint32_t i = 0; i < c && m_pos < m_n; ++i) {
+                skipValue(readTag4());
+            }
+        } else if (type == "doub") {
+            (void)readF64();
+        } else if (type == "UntF") {
+            (void)readTag4();
+            (void)readF64();
+        } else if (type == "TEXT") {
+            skipUnicodeString();
+        } else if (type == "enum") {
+            (void)readKey();
+            (void)readKey();
+        } else if (type == "long" || type == "comp") {
+            (void)readU32();
+        } else if (type == "bool") {
+            ++m_pos;
+        } else if (type == "tdta") {
+            const std::uint32_t len = readU32();
+            m_pos += std::min<std::size_t>(len, m_n - m_pos);
+        } else if (type == "alis") {
+            const std::uint32_t len = readU32();
+            m_pos += std::min<std::size_t>(len, m_n - m_pos);
+        } else if (type == "ObAr" || type == "prop" || type == "Clss" || type == "type") {
+            skipClassId();
+        } else {
+            // Tipo desconocido: detener lectura de este subárbol para no desincronizar
+            m_pos = m_n;
+        }
+    }
+
+    const std::uint8_t* m_d = nullptr;
+    std::size_t m_n = 0;
+    std::size_t m_pos = 0;
+};
+
+// =========================================================================
+// KRITA .KPP XML HELPER (clean-room C++20)
+// =========================================================================
+std::string extractAttr(const std::string& attrs, const std::string& name) {
+    const std::string k1 = name + "=\"";
+    std::size_t p = attrs.find(k1);
+    char q = '"';
+    if (p == std::string::npos) {
+        const std::string k2 = name + "='";
+        p = attrs.find(k2);
+        q = '\'';
+        if (p == std::string::npos) return {};
+        p += k2.size();
+    } else {
+        p += k1.size();
+    }
+    const std::size_t e = attrs.find(q, p);
+    if (e == std::string::npos) return {};
+    return attrs.substr(p, e - p);
+}
+
+void parseCurveStringInto(const std::string& curveStr, ResponseCurve& curve) {
+    // Formato Krita: "0,0;0.45,0.65;1,1;"
+    std::vector<std::pair<float, float>> pts;
+    std::stringstream ss(curveStr);
+    std::string pair;
+    while (std::getline(ss, pair, ';')) {
+        const auto comma = pair.find(',');
+        if (comma == std::string::npos) continue;
+        try {
+            const float x = clamp01f(std::stof(pair.substr(0, comma)));
+            const float y = clamp01f(std::stof(pair.substr(comma + 1)));
+            pts.emplace_back(x, y);
+        } catch (...) {}
+    }
+    if (pts.size() >= 2) {
+        std::sort(pts.begin(), pts.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        const int n = static_cast<int>(std::min<std::size_t>(pts.size(), 8));
+        curve.enabled = true;
+        curve.pointCount = n;
+        for (int i = 0; i < n; ++i) {
+            curve.ptsX[static_cast<std::size_t>(i)] = pts[static_cast<std::size_t>(i)].first;
+            curve.ptsY[static_cast<std::size_t>(i)] = pts[static_cast<std::size_t>(i)].second;
+        }
+    }
 }
 
 } // namespace
 
+// =========================================================================
+// DISPATCHERS PRINCIPALES
+// =========================================================================
 PresetCompatibilityReport BrushImporter::importFromFile(const std::string& filePath, BrushPreset& outPreset) {
     const std::filesystem::path p(filePath);
     const std::string ext = toLower(p.extension().string());
@@ -251,26 +1020,807 @@ PresetCompatibilityReport BrushImporter::importFromFile(const std::string& fileP
     if (ext == ".gbr") {
         return importGimpGbrFile(filePath, outPreset);
     }
+    if (ext == ".kpp") {
+        return importKppFile(filePath, outPreset);
+    }
+    if (ext == ".sut") {
+        return importSutFile(filePath, outPreset);
+    }
+    if (ext == ".abr" || ext == ".bundle") {
+        BrushImportBatch batch = importBatchFromFile(filePath);
+        if (!batch.success || batch.presets.empty()) {
+            PresetCompatibilityReport rep{};
+            rep.success = false;
+            rep.sourceFormat = batch.sourceFormat;
+            rep.errorMessage = batch.errorMessage.empty() ? "El paquete no contiene pinceles válidos" : batch.errorMessage;
+            return rep;
+        }
+        outPreset = batch.presets.front();
+        return batch.reports.front();
+    }
 
-    std::ifstream in(filePath, std::ios::binary);
-    if (!in) {
+    std::vector<std::uint8_t> rawBytes;
+    if (!readFileBytes(filePath, rawBytes)) {
         PresetCompatibilityReport rep{};
         rep.success = false;
         rep.sourceFormat = ext.empty() ? "Unknown" : ext;
         rep.errorMessage = "No se pudo abrir el archivo de pincel";
         return rep;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return importMyPaintJsonString(ss.str(), p.stem().string(), outPreset);
+    std::string text(reinterpret_cast<const char*>(rawBytes.data()), rawBytes.size());
+    return importMyPaintJsonString(text, p.stem().string(), outPreset);
 }
 
+BrushImportBatch BrushImporter::importBatchFromFile(const std::string& filePath) {
+    const std::filesystem::path p(filePath);
+    const std::string ext = toLower(p.extension().string());
+
+    if (ext == ".abr") {
+        return importAbrFile(filePath);
+    }
+    if (ext == ".bundle") {
+        return importKritaBundleFile(filePath);
+    }
+
+    BrushImportBatch batch{};
+    BrushPreset single{};
+    const PresetCompatibilityReport rep = importFromFile(filePath, single);
+    batch.sourceFormat = rep.sourceFormat;
+    batch.success = rep.success;
+    batch.errorMessage = rep.errorMessage;
+    if (rep.success) {
+        batch.presets.push_back(std::move(single));
+        batch.reports.push_back(rep);
+    }
+    return batch;
+}
+
+// =========================================================================
+// 1. ADOBE PHOTOSHOP (.ABR)
+// =========================================================================
+BrushImportBatch BrushImporter::importAbrFile(const std::string& filePath) {
+    BrushImportBatch batch{};
+    batch.sourceFormat = "Photoshop Brush (.abr)";
+    std::vector<std::uint8_t> bytes;
+    if (!readFileBytes(filePath, bytes)) {
+        batch.errorMessage = "No se pudo leer el archivo .abr";
+        return batch;
+    }
+    return importAbrBytes(bytes, std::filesystem::path(filePath).stem().string());
+}
+
+BrushImportBatch BrushImporter::importAbrBytes(const std::vector<std::uint8_t>& bytes,
+                                               const std::string& fallbackName) {
+    BrushImportBatch batch{};
+    batch.sourceFormat = "Photoshop Brush (.abr)";
+
+    if (bytes.size() < 4) {
+        batch.errorMessage = "Archivo .abr demasiado pequeño o vacío";
+        return batch;
+    }
+
+    const std::uint16_t majorVer = readBe16(&bytes[0]);
+    const std::uint16_t minorVer = readBe16(&bytes[2]);
+
+    // Versión legacy 1 y 2
+    if (majorVer == 1 || majorVer == 2) {
+        const std::uint16_t count = minorVer;
+        std::size_t pos = 4;
+        for (std::uint16_t i = 0; i < count && pos + 6 <= bytes.size(); ++i) {
+            const std::uint16_t bType = readBe16(&bytes[pos]);
+            const std::uint32_t bSize = readBe32(&bytes[pos + 2]);
+            pos += 6;
+            if (pos + bSize > bytes.size()) break;
+            const std::uint8_t* item = &bytes[pos];
+            pos += bSize;
+
+            if (bType == 1 && bSize >= 14) {
+                BrushPreset p{};
+                p.id = "imported_abr_v1_" + std::to_string(i + 1);
+                p.name = (fallbackName.empty() ? "ABR" : fallbackName) + " #" + std::to_string(i + 1);
+                p.category = "Importados";
+                p.family = BrushFamily::Inking;
+                p.baseSizePx = std::clamp<double>(readBe16(item + 4) * 2.0, 2.0, 220.0);
+                p.spacingRatio = std::clamp<double>(readBe16(item + 6) / 100.0, 0.04, 1.0);
+                p.angleDeg = readBeI16(item + 8);
+                p.aspectRatio = std::clamp<double>(readBe16(item + 10) / 100.0, 0.12, 1.0);
+                p.hardness = std::clamp<double>(readBe16(item + 12) / 100.0, 0.02, 1.0);
+                p.tipKind = (p.aspectRatio < 0.96) ? TipKind::ProceduralEllipse : TipKind::ProceduralCircle;
+
+                PresetCompatibilityReport rep{};
+                rep.success = true;
+                rep.presetId = p.id;
+                rep.presetName = p.name;
+                rep.sourceFormat = "Photoshop ABR v1/v2";
+                rep.backendType = p.backendType;
+                rep.conservedParams = {"radius/diameter", "spacing", "angle", "roundness", "hardness"};
+                batch.presets.push_back(std::move(p));
+                batch.reports.push_back(std::move(rep));
+            } else if (bType == 2 && bSize >= 32) {
+                const std::uint32_t spacing = readBe32(item + 4);
+                std::size_t hdr = (majorVer == 2 && bSize > 9) ? 9 : 8;
+                if (majorVer == 2 && hdr < bSize) {
+                    const std::size_t nameLen = item[8];
+                    hdr = std::min<std::size_t>(bSize, 9 + nameLen);
+                }
+                if (hdr + 19 <= bSize) {
+                    const std::int32_t top = readBeI32(item + hdr);
+                    const std::int32_t left = readBeI32(item + hdr + 4);
+                    const std::int32_t bottom = readBeI32(item + hdr + 8);
+                    const std::int32_t right = readBeI32(item + hdr + 12);
+                    const std::uint16_t depth = readBe16(item + hdr + 16);
+                    const std::uint8_t compr = item[hdr + 18];
+                    const int w = std::max(0, right - left);
+                    const int h = std::max(0, bottom - top);
+                    std::vector<float> alpha;
+                    int outW = 0, outH = 0;
+                    if (decodePackBitsAbrImage(item + hdr + 19, bSize - (hdr + 19), w, h, depth, compr == 1, alpha, outW, outH)) {
+                        BrushPreset p{};
+                        p.id = "imported_abr_s_" + std::to_string(i + 1);
+                        p.name = (fallbackName.empty() ? "ABR" : fallbackName) + " #" + std::to_string(i + 1);
+                        p.category = "Importados";
+                        p.family = BrushFamily::TexturedPencil;
+                        p.tipKind = TipKind::CustomBitmap;
+                        p.baseSizePx = std::clamp<double>(std::max(w, h), 8.0, 220.0);
+                        p.spacingRatio = std::clamp<double>(spacing / 100.0, 0.04, 1.0);
+                        p.customTipWidth = outW;
+                        p.customTipHeight = outH;
+                        p.customTipAlpha = std::move(alpha);
+
+                        PresetCompatibilityReport rep{};
+                        rep.success = true;
+                        rep.presetId = p.id;
+                        rep.presetName = p.name;
+                        rep.sourceFormat = "Photoshop ABR v1/v2 (Sampled)";
+                        rep.backendType = p.backendType;
+                        rep.conservedParams = {"sampledTipBitmap", "spacing", "size"};
+                        batch.presets.push_back(std::move(p));
+                        batch.reports.push_back(std::move(rep));
+                    }
+                }
+            }
+        }
+        batch.success = !batch.presets.empty();
+        if (!batch.success) batch.errorMessage = "No se pudieron decodificar pinceles del archivo .abr v1/v2";
+        return batch;
+    }
+
+    if (majorVer < 6) {
+        batch.errorMessage = "Versión de archivo .abr no soportada";
+        return batch;
+    }
+
+    std::vector<AbrSampleTip> sampleTips;
+    std::vector<AbrParsedPreset> descPresets;
+
+    std::size_t pos = 4;
+    while (pos + 12 <= bytes.size()) {
+        if (std::memcmp(&bytes[pos], "8BIM", 4) != 0) break;
+        std::string key(reinterpret_cast<const char*>(&bytes[pos + 4]), 4);
+        const std::uint32_t blockLen = readBe32(&bytes[pos + 8]);
+        pos += 12;
+        if (pos + blockLen > bytes.size()) break;
+
+        if (key == "samp") {
+            parseAbrSampBlock(&bytes[pos], blockLen, minorVer, sampleTips);
+        } else if (key == "desc") {
+            AbrDescReader reader(&bytes[pos], blockLen);
+            auto parsed = reader.parse();
+            descPresets.insert(descPresets.end(), parsed.begin(), parsed.end());
+        }
+
+        const std::size_t padded = (static_cast<std::size_t>(blockLen) + 3ULL) & ~3ULL;
+        pos += std::min(padded, bytes.size() - pos);
+    }
+
+    std::vector<bool> tipUsed(sampleTips.size(), false);
+    int outSeq = 0;
+
+    for (const auto& dp : descPresets) {
+        BrushPreset p{};
+        p.id = "imported_abr_" + std::to_string(++outSeq);
+        p.name = dp.name.empty() ? ((fallbackName.empty() ? "ABR" : fallbackName) + " #" + std::to_string(outSeq)) : dp.name;
+        p.category = "Importados";
+        p.baseSizePx = std::clamp(dp.diameterPx, 2.0, 220.0);
+        p.spacingRatio = std::clamp(dp.spacingRatio, 0.03, 1.2);
+        p.hardness = std::clamp(dp.hardness, 0.02, 1.0);
+        p.angleDeg = std::clamp(dp.angleDeg, -180.0, 180.0);
+        p.aspectRatio = std::clamp(dp.aspectRatio, 0.12, 1.0);
+        p.scatterRatio = std::clamp(dp.scatterRatio, 0.0, 1.5);
+        p.opacity = 0.94;
+        p.flow = 0.84;
+
+        PresetCompatibilityReport rep{};
+        rep.sourceFormat = "Photoshop ABR v6+";
+        rep.backendType = p.backendType;
+        rep.presetId = p.id;
+        rep.presetName = p.name;
+        rep.conservedParams = {"diameter", "spacing", "angle", "roundness"};
+
+        int matchedIdx = -1;
+        if (!dp.sampledUuid.empty()) {
+            for (std::size_t i = 0; i < sampleTips.size(); ++i) {
+                if (sampleTips[i].uuid == dp.sampledUuid) {
+                    matchedIdx = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        if (matchedIdx >= 0) {
+            tipUsed[static_cast<std::size_t>(matchedIdx)] = true;
+            const auto& tip = sampleTips[static_cast<std::size_t>(matchedIdx)];
+            p.tipKind = TipKind::CustomBitmap;
+            p.family = BrushFamily::TexturedPencil;
+            p.hasPaperGrain = true;
+            p.canvasAbsorption = 0.92;
+            p.tipGrainStrength = 0.25;
+            p.customTipWidth = tip.width;
+            p.customTipHeight = tip.height;
+            p.customTipAlpha = tip.alpha;
+            rep.conservedParams.push_back("sampledTipBitmap (" + std::to_string(tip.width) + "x" + std::to_string(tip.height) + ")");
+        } else {
+            p.tipKind = (p.aspectRatio < 0.96) ? TipKind::ProceduralEllipse : TipKind::ProceduralCircle;
+            p.family = (p.aspectRatio < 0.70) ? BrushFamily::Calligraphic : BrushFamily::Inking;
+            p.canvasAbsorption = 0.35;
+            rep.conservedParams.push_back("hardness");
+        }
+
+        if (dp.pressureSize) {
+            p.pressureToSize = {true, 0.0, 1.0, 1.15, 0.18, 1.0, false};
+            rep.conservedParams.push_back("pressureToSize");
+        }
+        if (dp.pressureOpacity) {
+            p.pressureToFlow = {true, 0.0, 1.0, 1.0, 0.22, 1.0, false};
+            rep.approximatedParams.push_back("opacityDynamics -> pressureToFlow");
+        }
+        if (dp.tiltDynamics) {
+            p.tiltToAspect = 0.45;
+            p.tiltToAngle = 0.60;
+            rep.approximatedParams.push_back("tiltDynamics");
+        }
+        if (dp.hasTexture) {
+            p.hasPaperGrain = true;
+            p.canvasAbsorption = 1.10;
+            p.grainScale = dp.texScale;
+            p.tipGrainStrength = 0.45;
+            rep.approximatedParams.push_back("photoshopTexture -> dualSurfaceAbsorption");
+        }
+
+        rep.success = true;
+        p.approximatedParams = rep.approximatedParams;
+        batch.presets.push_back(std::move(p));
+        batch.reports.push_back(std::move(rep));
+    }
+
+    // Añadir cualquier punta muestreada que no tuviera entrada en desc
+    for (std::size_t i = 0; i < sampleTips.size(); ++i) {
+        if (tipUsed[i]) continue;
+        const auto& tip = sampleTips[i];
+        BrushPreset p{};
+        p.id = "imported_abr_tip_" + std::to_string(++outSeq);
+        p.name = (fallbackName.empty() ? "ABR" : fallbackName) + " Tip #" + std::to_string(i + 1);
+        p.category = "Importados";
+        p.family = BrushFamily::TexturedPencil;
+        p.tipKind = TipKind::CustomBitmap;
+        p.baseSizePx = std::clamp<double>(std::max(tip.width, tip.height), 12.0, 220.0);
+        p.spacingRatio = 0.14;
+        p.opacity = 0.92;
+        p.flow = 0.80;
+        p.hasPaperGrain = true;
+        p.canvasAbsorption = 0.95;
+        p.tipGrainStrength = 0.25;
+        p.customTipWidth = tip.width;
+        p.customTipHeight = tip.height;
+        p.customTipAlpha = tip.alpha;
+
+        PresetCompatibilityReport rep{};
+        rep.success = true;
+        rep.presetId = p.id;
+        rep.presetName = p.name;
+        rep.sourceFormat = "Photoshop ABR v6+ (Sampled)";
+        rep.backendType = p.backendType;
+        rep.conservedParams = {"sampledTipBitmap (" + std::to_string(tip.width) + "x" + std::to_string(tip.height) + ")"};
+        rep.approximatedParams = {"spacing/dynamics por defecto"};
+        batch.presets.push_back(std::move(p));
+        batch.reports.push_back(std::move(rep));
+    }
+
+    batch.success = !batch.presets.empty();
+    if (!batch.success) {
+        batch.errorMessage = "No se encontraron puntas ni descriptores de pincel legibles en el archivo .abr";
+    }
+    return batch;
+}
+
+// =========================================================================
+// 2. KRITA (.KPP y .BUNDLE)
+// =========================================================================
+PresetCompatibilityReport BrushImporter::importKppFile(const std::string& filePath, BrushPreset& outPreset) {
+    std::vector<std::uint8_t> bytes;
+    if (!readFileBytes(filePath, bytes)) {
+        PresetCompatibilityReport rep{};
+        rep.success = false;
+        rep.sourceFormat = "Krita Preset (.kpp)";
+        rep.errorMessage = "No se pudo abrir el archivo .kpp";
+        return rep;
+    }
+    return importKppBytes(bytes, std::filesystem::path(filePath).stem().string(), outPreset);
+}
+
+PresetCompatibilityReport BrushImporter::importKppBytes(const std::vector<std::uint8_t>& pngBytes,
+                                                      const std::string& fallbackName,
+                                                      BrushPreset& outPreset) {
+    PresetCompatibilityReport rep{};
+    rep.sourceFormat = "Krita Preset (.kpp)";
+    rep.backendType = "NativeRasterV3";
+
+    static constexpr std::uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    if (pngBytes.size() < 33 || std::memcmp(pngBytes.data(), kPngSig, 8) != 0) {
+        rep.success = false;
+        rep.errorMessage = "El archivo .kpp no es un PNG válido con metadatos de pincel";
+        return rep;
+    }
+
+    std::string xmlStr;
+    std::size_t pos = 8;
+    while (pos + 12 <= pngBytes.size()) {
+        const std::uint32_t len = readBe32(&pngBytes[pos]);
+        const std::uint32_t type = readBe32(&pngBytes[pos + 4]);
+        pos += 8;
+        if (pos + len + 4 > pngBytes.size()) break;
+        const std::uint8_t* chunk = &pngBytes[pos];
+
+        auto matchKey = [&](const char* key) -> std::size_t {
+            const std::size_t klen = std::strlen(key);
+            if (len <= klen + 1) return std::string::npos;
+            if (std::memcmp(chunk, key, klen) == 0 && chunk[klen] == '\0') return klen + 1;
+            return std::string::npos;
+        };
+
+        if (type == 0x74455874u) { // tEXt
+            std::size_t off = matchKey("preset");
+            if (off == std::string::npos) off = matchKey("Preset");
+            if (off != std::string::npos) {
+                xmlStr.assign(reinterpret_cast<const char*>(chunk + off), len - off);
+                break;
+            }
+        } else if (type == 0x7A545874u) { // zTXt
+            std::size_t off = matchKey("preset");
+            if (off == std::string::npos) off = matchKey("Preset");
+            if (off != std::string::npos && off + 1 < len) {
+                std::vector<std::uint8_t> dec;
+                if (zlibDecompress(chunk + off + 1, len - (off + 1), dec)) {
+                    xmlStr.assign(reinterpret_cast<const char*>(dec.data()), dec.size());
+                    break;
+                }
+            }
+        } else if (type == 0x69545874u) { // iTXt
+            std::size_t off = matchKey("preset");
+            if (off == std::string::npos) off = matchKey("Preset");
+            if (off != std::string::npos && off + 2 < len) {
+                const bool compressed = (chunk[off] == 1);
+                std::size_t p = off + 2;
+                while (p < len && chunk[p] != '\0') ++p;
+                if (p < len) ++p;
+                while (p < len && chunk[p] != '\0') ++p;
+                if (p < len) ++p;
+                if (p < len) {
+                    if (compressed) {
+                        std::vector<std::uint8_t> dec;
+                        if (zlibDecompress(chunk + p, len - p, dec)) {
+                            xmlStr.assign(reinterpret_cast<const char*>(dec.data()), dec.size());
+                            break;
+                        }
+                    } else {
+                        xmlStr.assign(reinterpret_cast<const char*>(chunk + p), len - p);
+                        break;
+                    }
+                }
+            }
+        } else if (type == 0x49454E44u) {
+            break;
+        }
+        pos += len + 4;
+    }
+
+    if (xmlStr.empty()) {
+        rep.success = false;
+        rep.errorMessage = "No se encontró el bloque XML 'preset' dentro del .kpp";
+        return rep;
+    }
+
+    outPreset = BrushPreset{};
+    outPreset.id = "imported_kpp_" + (fallbackName.empty() ? "brush" : fallbackName);
+    outPreset.name = fallbackName.empty() ? "Krita Preset" : fallbackName;
+    outPreset.category = "Importados";
+    outPreset.backendType = "NativeRasterV3";
+    outPreset.family = BrushFamily::Inking;
+    outPreset.tipKind = TipKind::ProceduralCircle;
+
+    const auto presetTagEnd = xmlStr.find('>');
+    std::string painterEngine;
+    if (presetTagEnd != std::string::npos) {
+        const std::string headerTag = xmlStr.substr(0, presetTagEnd);
+        const std::string pName = extractAttr(headerTag, "name");
+        if (!pName.empty()) outPreset.name = pName;
+        painterEngine = toLower(extractAttr(headerTag, "painter"));
+    }
+
+    if (painterEngine.find("smudge") != std::string::npos) {
+        outPreset.family = BrushFamily::SmudgeMix;
+        outPreset.tipKind = TipKind::BitmapBristle;
+        outPreset.smudgeLength = 0.72;
+        outPreset.colorRate = 0.35;
+        outPreset.wetDilution = 0.28;
+        rep.conservedParams.push_back("painter:colorsmudge");
+    } else if (painterEngine.find("hairy") != std::string::npos || painterEngine.find("bristle") != std::string::npos) {
+        outPreset.family = BrushFamily::SmudgeMix;
+        outPreset.tipKind = TipKind::BitmapBristle;
+        outPreset.colorRate = 0.78;
+        outPreset.smudgeLength = 0.42;
+        rep.conservedParams.push_back("painter:bristle");
+    } else if (painterEngine.find("sketch") != std::string::npos || painterEngine.find("chalk") != std::string::npos) {
+        outPreset.family = BrushFamily::Charcoal;
+        outPreset.tipKind = TipKind::BitmapChalk;
+        outPreset.hasPaperGrain = true;
+        outPreset.tipGrainStrength = 0.55;
+        rep.conservedParams.push_back("painter:sketch/chalk");
+    } else {
+        rep.conservedParams.push_back("painter:pixelbrush");
+    }
+
+    // Leer todos los <param name="...">valor</param>
+    std::map<std::string, std::string> params;
+    std::size_t scan = 0;
+    while ((scan = xmlStr.find("<param", scan)) != std::string::npos) {
+        const std::size_t tagClose = xmlStr.find('>', scan);
+        if (tagClose == std::string::npos) break;
+        const std::string attrs = xmlStr.substr(scan, tagClose - scan);
+        const std::string pName = extractAttr(attrs, "name");
+        if (tagClose > 0 && xmlStr[tagClose - 1] == '/') {
+            scan = tagClose + 1;
+            continue;
+        }
+        const std::size_t endTag = xmlStr.find("</param>", tagClose + 1);
+        if (endTag == std::string::npos) break;
+        const std::string val = trim(xmlStr.substr(tagClose + 1, endTag - (tagClose + 1)));
+        if (!pName.empty()) {
+            params[pName] = val;
+        }
+        scan = endTag + 8;
+    }
+
+    auto readNum = [&](const std::string& key, double& outV) -> bool {
+        auto it = params.find(key);
+        if (it == params.end()) return false;
+        // A veces viene como XML anidado o valor simple; intentar parsear si empieza por número
+        try {
+            std::size_t idx = 0;
+            double v = std::stod(it->second, &idx);
+            if (idx > 0) {
+                outV = v;
+                return true;
+            }
+        } catch (...) {}
+        return false;
+    };
+
+    double nv = 0.0;
+    // Diámetro / tamaño (en Krita suele aparecer en BrushDefinition XML o param size/brush_definition)
+    if (readNum("size", nv) || readNum("diameter", nv)) {
+        outPreset.baseSizePx = std::clamp(nv, 2.0, 220.0);
+        rep.conservedParams.push_back("size");
+    }
+    if (auto itDef = params.find("brush_definition"); itDef != params.end()) {
+        const std::string& defXml = itDef->second;
+        const std::string dStr = extractAttr(defXml, "diameter");
+        const std::string sStr = extractAttr(defXml, "spacing");
+        const std::string rStr = extractAttr(defXml, "ratio");
+        const std::string aStr = extractAttr(defXml, "angle");
+        const std::string fStr = extractAttr(defXml, "fade");
+        try {
+            if (!dStr.empty()) { outPreset.baseSizePx = std::clamp(std::stod(dStr), 2.0, 220.0); rep.conservedParams.push_back("brush_definition.diameter"); }
+            if (!sStr.empty()) { outPreset.spacingRatio = std::clamp(std::stod(sStr), 0.03, 1.2); rep.conservedParams.push_back("brush_definition.spacing"); }
+            if (!rStr.empty()) { outPreset.aspectRatio = std::clamp(std::stod(rStr), 0.12, 1.0); }
+            if (!aStr.empty()) { outPreset.angleDeg = std::stod(aStr) * 180.0 / 3.14159265; }
+            if (!fStr.empty()) { outPreset.hardness = std::clamp(std::stod(fStr), 0.02, 1.0); }
+        } catch (...) {}
+    }
+
+    if (readNum("OpacityValue", nv) || readNum("opacity", nv)) {
+        outPreset.opacity = std::clamp(nv, 0.05, 1.0);
+        rep.conservedParams.push_back("opacity");
+    }
+    if (readNum("FlowValue", nv) || readNum("flow", nv)) {
+        outPreset.flow = std::clamp(nv, 0.04, 1.0);
+        rep.conservedParams.push_back("flow");
+    }
+    if (readNum("spacing", nv)) {
+        outPreset.spacingRatio = std::clamp(nv, 0.03, 1.2);
+        rep.conservedParams.push_back("spacing");
+    }
+    if (readNum("SmudgeRate", nv) || readNum("smudgeRate", nv)) {
+        outPreset.smudgeLength = std::clamp(nv, 0.0, 0.96);
+        rep.conservedParams.push_back("smudgeLength");
+    }
+    if (readNum("ColorRate", nv) || readNum("colorRate", nv)) {
+        outPreset.colorRate = std::clamp(nv, 0.0, 1.0);
+        rep.conservedParams.push_back("colorRate");
+    }
+    if (params.count("Texture/Pattern/Enabled") && params["Texture/Pattern/Enabled"] == "true") {
+        outPreset.hasPaperGrain = true;
+        outPreset.canvasAbsorption = 1.05;
+        if (readNum("Texture/Pattern/Scale", nv)) outPreset.tipGrainScale = std::clamp(nv, 0.25, 4.0);
+        if (readNum("Texture/Pattern/Strength", nv)) outPreset.tipGrainStrength = std::clamp(nv, 0.0, 1.0);
+        if (readNum("Texture/Pattern/Contrast", nv)) outPreset.tipGrainContrast = std::clamp(nv, 0.25, 2.5);
+        rep.conservedParams.push_back("texturePatternSettings");
+    }
+
+    // Curvas de presión / sensores
+    if (auto itSc = params.find("PressureSize"); itSc != params.end() && itSc->second == "true") {
+        outPreset.pressureToSize.enabled = true;
+        if (auto itCurve = params.find("curveSize"); itCurve != params.end()) {
+            parseCurveStringInto(itCurve->second, outPreset.pressureToSize);
+        }
+        rep.conservedParams.push_back("pressureToSizeCurve");
+    }
+    if (auto itOp = params.find("PressureOpacity"); itOp != params.end() && itOp->second == "true") {
+        outPreset.pressureToOpacity.enabled = true;
+        if (auto itCurve = params.find("curveOpacity"); itCurve != params.end()) {
+            parseCurveStringInto(itCurve->second, outPreset.pressureToOpacity);
+        }
+        rep.conservedParams.push_back("pressureToOpacityCurve");
+    }
+    if (auto itFl = params.find("PressureFlow"); itFl != params.end() && itFl->second == "true") {
+        outPreset.pressureToFlow.enabled = true;
+        if (auto itCurve = params.find("curveFlow"); itCurve != params.end()) {
+            parseCurveStringInto(itCurve->second, outPreset.pressureToFlow);
+        }
+        rep.conservedParams.push_back("pressureToFlowCurve");
+    }
+
+    // Recursos Base64 embebidos (<resource type="tip|pattern">...</resource>)
+    std::size_t rScan = 0;
+    while ((rScan = xmlStr.find("<resource", rScan)) != std::string::npos) {
+        const std::size_t tagClose = xmlStr.find('>', rScan);
+        if (tagClose == std::string::npos) break;
+        const std::string attrs = xmlStr.substr(rScan, tagClose - rScan);
+        const std::string rType = toLower(extractAttr(attrs, "type"));
+        const std::size_t endTag = xmlStr.find("</resource>", tagClose + 1);
+        if (endTag == std::string::npos) break;
+        const std::string b64 = xmlStr.substr(tagClose + 1, endTag - (tagClose + 1));
+        const std::vector<std::uint8_t> rawRes = base64Decode(b64);
+        if (!rawRes.empty()) {
+            std::vector<float> alpha;
+            int rw = 0, rh = 0;
+            if (decodePngToAlpha(rawRes.data(), rawRes.size(), alpha, rw, rh)) {
+                if (rType == "pattern" || rType == "texture") {
+                    outPreset.customGrainWidth = rw;
+                    outPreset.customGrainHeight = rh;
+                    outPreset.customGrainAlpha = std::move(alpha);
+                    outPreset.tipGrainStrength = std::max(outPreset.tipGrainStrength, 0.55);
+                    rep.conservedParams.push_back("embeddedPatternTexture (" + std::to_string(rw) + "x" + std::to_string(rh) + ")");
+                } else if (outPreset.customTipAlpha.empty()) {
+                    outPreset.tipKind = TipKind::CustomBitmap;
+                    outPreset.customTipWidth = rw;
+                    outPreset.customTipHeight = rh;
+                    outPreset.customTipAlpha = std::move(alpha);
+                    rep.conservedParams.push_back("embeddedTipBitmap (" + std::to_string(rw) + "x" + std::to_string(rh) + ")");
+                }
+            }
+        }
+        rScan = endTag + 11;
+    }
+
+    rep.success = true;
+    rep.presetId = outPreset.id;
+    rep.presetName = outPreset.name;
+    return rep;
+}
+
+BrushImportBatch BrushImporter::importKritaBundleFile(const std::string& filePath) {
+    BrushImportBatch batch{};
+    batch.sourceFormat = "Krita Bundle (.bundle)";
+
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_file(&zip, filePath.c_str(), 0)) {
+        batch.errorMessage = "No se pudo abrir el paquete .bundle (ZIP inválido)";
+        return batch;
+    }
+
+    const mz_uint count = mz_zip_reader_get_num_files(&zip);
+    for (mz_uint i = 0; i < count; ++i) {
+        mz_zip_archive_file_stat st{};
+        if (!mz_zip_reader_file_stat(&zip, i, &st)) continue;
+        const std::string fname = toLower(st.m_filename);
+        if (fname.size() < 4 || fname.substr(fname.size() - 4) != ".kpp") continue;
+
+        std::size_t sz = 0;
+        void* mem = mz_zip_reader_extract_to_heap(&zip, i, &sz, 0);
+        if (!mem || sz == 0) {
+            if (mem) mz_free(mem);
+            continue;
+        }
+        std::vector<std::uint8_t> kppBytes(static_cast<const std::uint8_t*>(mem),
+                                           static_cast<const std::uint8_t*>(mem) + sz);
+        mz_free(mem);
+
+        BrushPreset p{};
+        const PresetCompatibilityReport rep = importKppBytes(
+            kppBytes, std::filesystem::path(st.m_filename).stem().string(), p);
+        if (rep.success) {
+            batch.presets.push_back(std::move(p));
+            batch.reports.push_back(rep);
+        }
+    }
+    mz_zip_reader_end(&zip);
+
+    batch.success = !batch.presets.empty();
+    if (!batch.success) {
+        batch.errorMessage = "El archivo .bundle no contiene pinceles .kpp válidos";
+    }
+    return batch;
+}
+
+// =========================================================================
+// 3. CLIP STUDIO PAINT (.SUT SQLITE)
+// =========================================================================
+PresetCompatibilityReport BrushImporter::importSutFile(const std::string& filePath, BrushPreset& outPreset) {
+    PresetCompatibilityReport rep{};
+    rep.sourceFormat = "Clip Studio SubTool (.sut)";
+    rep.backendType = "NativeRasterV3";
+
+    sqlite3* db = nullptr;
+    if (sqlite3_open_v2(filePath.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !db) {
+        if (db) sqlite3_close_v2(db);
+        rep.success = false;
+        rep.errorMessage = "No se pudo abrir el archivo .sut como base SQLite";
+        return rep;
+    }
+
+    outPreset = BrushPreset{};
+    const std::string stem = std::filesystem::path(filePath).stem().string();
+    outPreset.id = "imported_sut_" + (stem.empty() ? "brush" : stem);
+    outPreset.name = stem.empty() ? "CSP SubTool" : stem;
+    outPreset.category = "Importados";
+    outPreset.family = BrushFamily::TexturedPencil;
+    outPreset.tipKind = TipKind::ProceduralCircle;
+
+    sqlite3_int64 variantId = -1;
+    {
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db, "SELECT NodeName, NodeVariantId FROM Node LIMIT 1;", -1, &stmt, nullptr) == SQLITE_OK) {
+            if (sqlite3_step(stmt) == SQLITE_ROW) {
+                const char* nm = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+                if (nm && nm[0] != '\0') outPreset.name = nm;
+                variantId = sqlite3_column_int64(stmt, 1);
+                rep.conservedParams.push_back("Node.NodeName");
+            }
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    {
+        const char* varSql = (variantId >= 0)
+            ? "SELECT * FROM Variant WHERE VariantId = ? LIMIT 1;"
+            : "SELECT * FROM Variant LIMIT 1;";
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db, varSql, -1, &stmt, nullptr) == SQLITE_OK) {
+            if (variantId >= 0) sqlite3_bind_int64(stmt, 1, variantId);
+            if (sqlite3_step(stmt) == SQLITE_ROW) {
+                const int cols = sqlite3_column_count(stmt);
+                for (int c = 0; c < cols; ++c) {
+                    const char* rawCol = sqlite3_column_name(stmt, c);
+                    if (!rawCol) continue;
+                    const std::string col = toLower(rawCol);
+                    const int cType = sqlite3_column_type(stmt, c);
+                    if (cType != SQLITE_FLOAT && cType != SQLITE_INTEGER) continue;
+                    const double val = sqlite3_column_double(stmt, c);
+
+                    if (col == "brushsize" || col == "size") {
+                        outPreset.baseSizePx = std::clamp(val, 2.0, 220.0);
+                        rep.conservedParams.push_back("Variant.BrushSize");
+                    } else if (col == "brushinterval" || col == "brushspacing") {
+                        const double sp = (val > 2.0) ? (val / 100.0) : val;
+                        outPreset.spacingRatio = std::clamp(sp, 0.03, 1.2);
+                        rep.conservedParams.push_back("Variant.BrushInterval");
+                    } else if (col == "brushopacity" || col == "opacity") {
+                        const double op = (val > 1.0) ? (val / 100.0) : val;
+                        outPreset.opacity = std::clamp(op, 0.05, 1.0);
+                        rep.conservedParams.push_back("Variant.BrushOpacity");
+                    } else if (col == "brushhardness" || col == "hardness") {
+                        const double hd = (val > 1.0) ? (val / 100.0) : val;
+                        outPreset.hardness = std::clamp(hd, 0.02, 1.0);
+                        rep.conservedParams.push_back("Variant.BrushHardness");
+                    } else if (col == "brushdirection" || col == "brushangle") {
+                        outPreset.angleDeg = std::clamp(val, -180.0, 180.0);
+                    } else if (col == "brushflatness" || col == "brushthickness") {
+                        const double ar = (val > 1.0) ? (val / 100.0) : val;
+                        outPreset.aspectRatio = std::clamp(ar, 0.12, 1.0);
+                    } else if (col == "brushmixcolor" && val > 0.0) {
+                        outPreset.family = BrushFamily::SmudgeMix;
+                        outPreset.smudgeLength = 0.70;
+                        outPreset.colorRate = 0.35;
+                        rep.approximatedParams.push_back("BrushMixColor -> SmudgeMix");
+                    } else if (col == "brushusepattern" && val > 0.5) {
+                        outPreset.hasPaperGrain = true;
+                        outPreset.canvasAbsorption = 1.05;
+                        outPreset.tipGrainStrength = 0.45;
+                        rep.conservedParams.push_back("BrushUsePattern");
+                    }
+                }
+            }
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    // Buscar bitmaps PNG dentro de MaterialFile.FileData (PNG directo o empaquetado en tar sin cifrar)
+    {
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db, "SELECT FileData FROM MaterialFile;", -1, &stmt, nullptr) == SQLITE_OK) {
+            bool sawEncryptedC2F = false;
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                const void* blob = sqlite3_column_blob(stmt, 0);
+                const int blobLen = sqlite3_column_bytes(stmt, 0);
+                if (!blob || blobLen < 16) continue;
+                const auto* b = static_cast<const std::uint8_t*>(blob);
+                const std::size_t n = static_cast<std::size_t>(blobLen);
+
+                // Detectar encabezado propietario cifrado C2F
+                if (n >= 4 && (std::memcmp(b, "C2F", 3) == 0 || std::memcmp(b, "CFSF", 4) == 0)) {
+                    sawEncryptedC2F = true;
+                }
+
+                // Buscar firma PNG 89 50 4E 47 0D 0A 1A 0A dentro del blob / tar
+                static constexpr std::uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+                for (std::size_t i = 0; i + 33 <= n; ++i) {
+                    if (std::memcmp(b + i, kPngSig, 8) == 0) {
+                        std::vector<float> alpha;
+                        int pw = 0, ph = 0;
+                        if (decodePngToAlpha(b + i, n - i, alpha, pw, ph)) {
+                            if (outPreset.customTipAlpha.empty()) {
+                                outPreset.tipKind = TipKind::CustomBitmap;
+                                outPreset.customTipWidth = pw;
+                                outPreset.customTipHeight = ph;
+                                outPreset.customTipAlpha = std::move(alpha);
+                                rep.conservedParams.push_back("MaterialFile.TipPNG (" + std::to_string(pw) + "x" + std::to_string(ph) + ")");
+                            } else if (outPreset.customGrainAlpha.empty()) {
+                                outPreset.customGrainWidth = pw;
+                                outPreset.customGrainHeight = ph;
+                                outPreset.customGrainAlpha = std::move(alpha);
+                                outPreset.tipGrainStrength = std::max(outPreset.tipGrainStrength, 0.50);
+                                rep.conservedParams.push_back("MaterialFile.GrainPNG (" + std::to_string(pw) + "x" + std::to_string(ph) + ")");
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (sawEncryptedC2F && outPreset.customTipAlpha.empty()) {
+                outPreset.unsupportedParams.push_back("MaterialFile .c2f cifrado propietario (punta adaptada)");
+                rep.unsupportedParams.push_back("MaterialFile .c2f cifrado propietario (punta adaptada)");
+            }
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    sqlite3_close_v2(db);
+    rep.success = true;
+    rep.presetId = outPreset.id;
+    rep.presetName = outPreset.name;
+    outPreset.approximatedParams = rep.approximatedParams;
+    return rep;
+}
+
+// =========================================================================
+// 4. MYPAINT (.MYB) ACTUALIZADO CON CURVAS MULTIPUNTO
+// =========================================================================
 PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::string& jsonText,
                                                                  const std::string& fallbackName,
                                                                  BrushPreset& outPreset) {
     PresetCompatibilityReport rep{};
     rep.sourceFormat = "MyPaint (.myb)";
-    rep.backendType = "NativeRasterV2";
+    rep.backendType = "NativeRasterV3";
 
     JsonValue root;
     MiniJsonParser parser(jsonText);
@@ -291,11 +1841,12 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
     outPreset = BrushPreset{};
     outPreset.id = "imported_myb_" + (fallbackName.empty() ? "brush" : fallbackName);
     outPreset.name = fallbackName.empty() ? "MyPaint Importado" : fallbackName;
+    outPreset.category = "Importados";
     if (auto itN = rootObj->find("parent_brush_name"); itN != rootObj->end() && itN->second.isString()) {
         const std::string pn = itN->second.asString();
         if (!pn.empty()) outPreset.name = pn;
     }
-    outPreset.backendType = "NativeRasterV2";
+    outPreset.backendType = "NativeRasterV3";
     outPreset.family = BrushFamily::Inking;
     outPreset.tipKind = TipKind::ProceduralCircle;
 
@@ -317,31 +1868,58 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
         }
     };
 
+    auto applyMybCurve = [&](const JsonObject* inputsObj, const std::string& axis, ResponseCurve& curve) -> bool {
+        if (!inputsObj) return false;
+        auto it = inputsObj->find(axis);
+        if (it == inputsObj->end() || !it->second.isArray()) return false;
+        const auto* ptsArr = it->second.asArray();
+        if (!ptsArr || ptsArr->size() < 2) return false;
+        std::vector<std::pair<double, double>> pts;
+        for (const auto& pt : *ptsArr) {
+            const auto* pair = pt.asArray();
+            if (pair && pair->size() >= 2 && (*pair)[0].isNumber() && (*pair)[1].isNumber()) {
+                pts.emplace_back((*pair)[0].asNumber(), (*pair)[1].asNumber());
+            }
+        }
+        if (pts.size() < 2) return false;
+        double minY = pts.front().second, maxY = pts.front().second;
+        for (const auto& kv : pts) {
+            minY = std::min(minY, kv.second);
+            maxY = std::max(maxY, kv.second);
+        }
+        curve.enabled = true;
+        if (maxY - minY > 1e-4) {
+            const int n = static_cast<int>(std::min<std::size_t>(pts.size(), 8));
+            curve.pointCount = n;
+            for (int i = 0; i < n; ++i) {
+                curve.ptsX[static_cast<std::size_t>(i)] = clamp01f(static_cast<float>(pts[static_cast<std::size_t>(i)].first));
+                curve.ptsY[static_cast<std::size_t>(i)] = clamp01f(static_cast<float>((pts[static_cast<std::size_t>(i)].second - minY) / (maxY - minY)));
+            }
+        }
+        return true;
+    };
+
     double v = 0.0;
     bool ok = false;
     const JsonObject* inputs = nullptr;
 
-    // 1. Radio logarítmico -> baseSizePx
     if (readSetting("radius_logarithmic", v, ok, &inputs); ok) {
         outPreset.baseSizePx = std::clamp(std::exp(v) * 2.0, 2.0, 220.0);
         rep.conservedParams.push_back("radius_logarithmic -> baseSizePx");
-        if (inputs && inputs->count("pressure")) {
-            outPreset.pressureToSize.enabled = true;
+        if (applyMybCurve(inputs, "pressure", outPreset.pressureToSize)) {
             outPreset.pressureToSize.minOut = 0.18;
             outPreset.pressureToSize.maxOut = 1.15;
-            rep.approximatedParams.push_back("radius_logarithmic.inputs.pressure -> pressureToSize");
+            rep.conservedParams.push_back("radius_logarithmic.inputs.pressure -> curva");
         }
     }
 
-    // 2. Opacidad y flujo
     inputs = nullptr;
     if (readSetting("opaque", v, ok, &inputs); ok) {
         outPreset.opacity = std::clamp(v, 0.05, 1.0);
         rep.conservedParams.push_back("opaque -> opacity");
-        if (inputs && inputs->count("pressure")) {
-            outPreset.pressureToFlow.enabled = true;
+        if (applyMybCurve(inputs, "pressure", outPreset.pressureToFlow)) {
             outPreset.pressureToFlow.minOut = 0.15;
-            rep.approximatedParams.push_back("opaque.inputs.pressure -> pressureToFlow");
+            rep.conservedParams.push_back("opaque.inputs.pressure -> flowCurve");
         }
     }
     if (readSetting("opaque_multiply", v, ok); ok) {
@@ -349,7 +1927,6 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
         rep.conservedParams.push_back("opaque_multiply -> flow");
     }
 
-    // 3. Dureza y espaciado
     if (readSetting("hardness", v, ok); ok) {
         outPreset.hardness = std::clamp(v, 0.02, 1.0);
         rep.conservedParams.push_back("hardness");
@@ -362,7 +1939,6 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
         rep.conservedParams.push_back("dabs_per_actual_radius -> spacingRatio");
     }
 
-    // 4. Punta elíptica / caligrafía
     double ellRatio = 1.0;
     if (readSetting("elliptical_dab_ratio", ellRatio, ok); ok && ellRatio > 1.05) {
         outPreset.aspectRatio = std::clamp(1.0 / ellRatio, 0.15, 1.0);
@@ -375,18 +1951,17 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
         rep.conservedParams.push_back("elliptical_dab_angle -> angleDeg");
     }
 
-    // 5. Dispersión (offset_by_random)
     if (readSetting("offset_by_random", v, ok); ok && v > 0.0) {
         outPreset.scatterRatio = std::clamp(v * 0.25, 0.0, 1.5);
         rep.approximatedParams.push_back("offset_by_random -> scatterRatio");
     }
 
-    // 6. Mezcla / Smudge
     double smudgeVal = 0.0;
     if (readSetting("smudge", smudgeVal, ok); ok && smudgeVal > 0.05) {
         outPreset.family = BrushFamily::SmudgeMix;
         outPreset.tipKind = TipKind::BitmapBristle;
         outPreset.colorRate = std::clamp(1.0 - smudgeVal, 0.05, 1.0);
+        outPreset.wetDilution = 0.25;
         rep.conservedParams.push_back("smudge -> colorRate");
         if (readSetting("smudge_length", v, ok); ok) {
             outPreset.smudgeLength = std::clamp(v, 0.0, 0.98);
@@ -396,7 +1971,6 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
         }
     }
 
-    // Reportar parámetros avanzados de MyPaint no soportados aún en este backend ligero
     const std::vector<std::string> knownUnsupported = {
         "tracking_noise", "stroke_treshold", "stroke_duration_logarithmic",
         "custom_input", "color_h", "color_s", "color_v", "posterize", "pigment"
@@ -415,22 +1989,18 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
     return rep;
 }
 
+// =========================================================================
+// 5. GIMP (.GBR)
+// =========================================================================
 PresetCompatibilityReport BrushImporter::importGimpGbrFile(const std::string& filePath, BrushPreset& outPreset) {
     PresetCompatibilityReport rep{};
     rep.sourceFormat = "GIMP Brush (.gbr)";
-    rep.backendType = "NativeRasterV2";
+    rep.backendType = "NativeRasterV3";
 
-    std::ifstream in(filePath, std::ios::binary);
-    if (!in) {
+    std::vector<std::uint8_t> bytes;
+    if (!readFileBytes(filePath, bytes) || bytes.size() < 28) {
         rep.success = false;
-        rep.errorMessage = "No se pudo abrir el archivo .gbr";
-        return rep;
-    }
-
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (bytes.size() < 28) {
-        rep.success = false;
-        rep.errorMessage = "Archivo .gbr demasiado pequeño o inválido";
+        rep.errorMessage = "Archivo .gbr inválido o demasiado pequeño";
         return rep;
     }
 
@@ -452,7 +2022,7 @@ PresetCompatibilityReport BrushImporter::importGimpGbrFile(const std::string& fi
 
     if (version >= 2 && headerSize >= 28) {
         const std::uint32_t magic = readBe32(&bytes[20]);
-        if (magic == 0x47494D50u) { // "GIMP"
+        if (magic == 0x47494D50u) {
             spacingPct = std::clamp<std::uint32_t>(readBe32(&bytes[24]), 4, 200);
             if (headerSize > 28) {
                 const std::size_t nameLen = std::min<std::size_t>(headerSize - 28, 256);
@@ -479,37 +2049,39 @@ PresetCompatibilityReport BrushImporter::importGimpGbrFile(const std::string& fi
     outPreset = BrushPreset{};
     outPreset.id = "imported_gbr_" + brushName;
     outPreset.name = brushName;
-    outPreset.backendType = "NativeRasterV2";
+    outPreset.category = "Importados";
+    outPreset.backendType = "NativeRasterV3";
     outPreset.family = BrushFamily::TexturedPencil;
     outPreset.tipKind = TipKind::CustomBitmap;
-    outPreset.baseSizePx = std::clamp(static_cast<double>(std::max(width, height)), 8.0, 180.0);
+    outPreset.hasPaperGrain = true;
+    outPreset.canvasAbsorption = 0.95;
+    outPreset.tipGrainStrength = 0.25;
+    outPreset.baseSizePx = std::clamp(static_cast<double>(std::max(width, height)), 8.0, 220.0);
     outPreset.spacingRatio = std::clamp(static_cast<double>(spacingPct) / 100.0, 0.05, 1.0);
     outPreset.opacity = 0.92;
     outPreset.flow = 0.78;
     outPreset.hardness = 0.80;
-    outPreset.customTipWidth = static_cast<int>(width);
-    outPreset.customTipHeight = static_cast<int>(height);
-    outPreset.customTipAlpha.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
 
+    std::vector<float> rawAlpha(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
     const std::uint8_t* pix = &bytes[headerSize];
-    for (std::size_t i = 0; i < outPreset.customTipAlpha.size(); ++i) {
+    for (std::size_t i = 0; i < rawAlpha.size(); ++i) {
         if (bpp == 1) {
-            outPreset.customTipAlpha[i] = static_cast<float>(pix[i]) / 255.0f;
+            rawAlpha[i] = static_cast<float>(pix[i]) / 255.0f;
         } else {
-            // RGBA .gbr: combinamos opacidad alfa con luminancia inversa si alfa es opaco
-            const float a = static_cast<float>(pix[i * 4 + 3]) / 255.0f;
-            outPreset.customTipAlpha[i] = a;
+            rawAlpha[i] = static_cast<float>(pix[i * 4 + 3]) / 255.0f;
         }
     }
+    downsampleMaskMax256(rawAlpha, static_cast<int>(width), static_cast<int>(height),
+                         outPreset.customTipAlpha, outPreset.customTipWidth, outPreset.customTipHeight);
 
     rep.success = true;
     rep.presetId = outPreset.id;
     rep.presetName = outPreset.name;
-    rep.conservedParams = {"customBitmapTip (" + std::to_string(width) + "x" + std::to_string(height) + ")",
+    rep.conservedParams = {"customBitmapTip (" + std::to_string(outPreset.customTipWidth) + "x" + std::to_string(outPreset.customTipHeight) + ")",
                            "spacing (" + std::to_string(spacingPct) + "%)",
                            "brushName"};
     if (bpp == 4) {
-        rep.approximatedParams.push_back("Punta RGBA convertida a máscara de opacidad adaptativa al color activo");
+        rep.approximatedParams.push_back("Punta RGBA convertida a máscara adaptativa al color activo");
     }
     return rep;
 }

@@ -1,4 +1,5 @@
 #include "platform/Win32StylusFeeder.hpp"
+#include "render/BrushPreviewItem.hpp"
 #include "render/CanvasViewportItem.hpp"
 #include "render/LayerThumbnailProvider.hpp"
 #include "render/MixingPadItem.hpp"
@@ -17,6 +18,7 @@ int main(int argc, char* argv[]) {
 
     qmlRegisterType<studio::CanvasViewportItem>("StudioApp", 1, 0, "CanvasViewportItem");
     qmlRegisterType<studio::MixingPadItem>("StudioApp", 1, 0, "MixingPadItem");
+    qmlRegisterType<studio::BrushPreviewItem>("StudioApp", 1, 0, "BrushPreviewItem");
 
     studio::Win32StylusFeeder stylusFeeder;
     app.installNativeEventFilter(&stylusFeeder);

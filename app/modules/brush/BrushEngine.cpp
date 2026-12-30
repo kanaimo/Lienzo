@@ -68,6 +68,7 @@ void BrushEngine::bakeTipBitmaps() {
                 m_graphiteTip[idx] = 0.0f;
                 m_bristleTip[idx] = 0.0f;
                 m_charcoalTip[idx] = 0.0f;
+                m_chalkTip[idx] = 0.0f;
                 continue;
             }
 
@@ -78,7 +79,7 @@ void BrushEngine::bakeTipBitmaps() {
             const float edge = clamp01((1.0f - r) * 2.2f);
             m_graphiteTip[idx] = clamp01(edge * (0.45f + 0.55f * (0.65f * n1 + 0.35f * n2)));
 
-            // Cerdas múltiples estilo pincel plano óleo/acrílico (inspiración Krita bristles)
+            // Cerdas múltiples estilo pincel plano óleo/acrílico
             const float angle = std::atan2(ny, nx);
             const float strandA = 0.5f + 0.5f * std::sin(ny * 14.0f + n1 * 4.0f);
             const float strandB = 0.5f + 0.5f * std::sin(angle * 9.0f + n2 * 3.5f);
@@ -89,6 +90,11 @@ void BrushEngine::bakeTipBitmaps() {
             const float roughEdge = clamp01((1.0f - r) * 1.7f - (1.0f - n2) * 0.28f);
             const float pore = clamp01(0.25f + 0.50f * n2 + 0.35f * n3);
             m_charcoalTip[idx] = clamp01(roughEdge * pore);
+
+            // Tiza / Crayón pastel: micro-grumos minerales marcados y borde seco quebradizo
+            const float chalkBody = clamp01((1.0f - r * 0.92f) * 1.45f - (1.0f - n1) * 0.22f);
+            const float chalkCrumb = clamp01((0.40f * n2 + 0.60f * n3 - 0.18f) * 1.55f);
+            m_chalkTip[idx] = clamp01(chalkBody * chalkCrumb);
         }
     }
 }
@@ -116,11 +122,12 @@ void BrushEngine::rebuildRadialLut(float hardness) {
 std::vector<BrushPreset> BrushEngine::defaultPresets() {
     std::vector<BrushPreset> presets;
 
-    // 1. Entintado G-Pen (nítido, sensible a presión)
+    // 1. Entintado G-Pen (nítido, sensible a presión, mínima absorción de papel)
     {
         BrushPreset p{};
         p.id = "inking_gpen";
         p.name = "Entintado G-Pen";
+        p.category = "Entintado";
         p.family = BrushFamily::Inking;
         p.baseSizePx = 14.0;
         p.opacity = 1.0;
@@ -130,6 +137,7 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.aspectRatio = 1.0;
         p.tipKind = TipKind::ProceduralCircle;
         p.hasPaperGrain = false;
+        p.canvasAbsorption = 0.18;
         p.pressureToSize = {true, 0.0, 1.0, 1.40, 0.10, 1.0, false};
         p.pressureToOpacity = {false, 0.0, 1.0, 1.0, 1.0, 1.0, false};
         p.pressureToFlow = {false, 0.0, 1.0, 1.0, 1.0, 1.0, false};
@@ -137,11 +145,12 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         presets.push_back(p);
     }
 
-    // 2. Lápiz Grafito 2B (con textura de papel + sombreo ancho por inclinación)
+    // 2. Lápiz Grafito 2B (textura propia de grafito + fuerte reacción al papel + tilt)
     {
         BrushPreset p{};
         p.id = "pencil_2b";
         p.name = "Lápiz Grafito 2B";
+        p.category = "Secos";
         p.family = BrushFamily::TexturedPencil;
         p.baseSizePx = 18.0;
         p.opacity = 0.88;
@@ -151,8 +160,12 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.aspectRatio = 0.88;
         p.tipKind = TipKind::BitmapGraphite;
         p.hasPaperGrain = true;
-        p.grainScale = 0.55;
+        p.canvasAbsorption = 1.08;
+        p.grainScale = 0.70;
         p.grainStrength = 0.62;
+        p.tipGrainStrength = 0.42;
+        p.tipGrainScale = 0.75;
+        p.tipGrainContrast = 1.25;
         p.scatterRatio = 0.03;
         p.rotationJitter = 0.12;
         p.tiltToAspect = 0.55;
@@ -165,11 +178,76 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         presets.push_back(p);
     }
 
-    // 3. Carboncillo con Grano (poroso, dispersión orgánica, fuerte lectura del papel)
+    // 3. Tiza Pastel (textura mineral propia + absorción intensa de valles y crestas)
+    {
+        BrushPreset p{};
+        p.id = "chalk_pastel";
+        p.name = "Tiza Pastel";
+        p.category = "Secos";
+        p.family = BrushFamily::Charcoal;
+        p.baseSizePx = 32.0;
+        p.opacity = 0.92;
+        p.flow = 0.52;
+        p.spacingRatio = 0.15;
+        p.hardness = 0.42;
+        p.aspectRatio = 0.78;
+        p.tipKind = TipKind::BitmapChalk;
+        p.hasPaperGrain = true;
+        p.canvasAbsorption = 1.22;
+        p.grainScale = 0.95;
+        p.grainStrength = 0.76;
+        p.tipGrainStrength = 0.68;
+        p.tipGrainScale = 0.90;
+        p.tipGrainContrast = 1.40;
+        p.scatterRatio = 0.07;
+        p.rotationJitter = 0.35;
+        p.sizeJitter = 0.08;
+        p.tiltToAspect = 0.50;
+        p.tiltToAngle = 0.70;
+        p.pressureToSize = {true, 0.0, 1.0, 1.05, 0.45, 1.0, false};
+        p.pressureToFlow = {true, 0.0, 1.0, 1.15, 0.22, 1.0, false};
+        p.tiltToSize = {true, 0.0, 65.0, 1.0, 1.0, 1.70, false};
+        p.color = {216, 108, 72, 255};
+        presets.push_back(p);
+    }
+
+    // 4. Crayón Cera (cera granulada + resistencia en poros del lienzo)
+    {
+        BrushPreset p{};
+        p.id = "wax_crayon";
+        p.name = "Crayón Cera";
+        p.category = "Secos";
+        p.family = BrushFamily::TexturedPencil;
+        p.baseSizePx = 24.0;
+        p.opacity = 0.94;
+        p.flow = 0.64;
+        p.spacingRatio = 0.14;
+        p.hardness = 0.65;
+        p.aspectRatio = 0.86;
+        p.tipKind = TipKind::BitmapChalk;
+        p.hasPaperGrain = true;
+        p.canvasAbsorption = 1.15;
+        p.grainScale = 0.85;
+        p.grainStrength = 0.72;
+        p.tipGrainStrength = 0.62;
+        p.tipGrainScale = 0.70;
+        p.tipGrainContrast = 1.55;
+        p.scatterRatio = 0.04;
+        p.rotationJitter = 0.22;
+        p.tiltToAspect = 0.45;
+        p.tiltToAngle = 0.60;
+        p.pressureToSize = {true, 0.0, 1.0, 0.95, 0.52, 1.0, false};
+        p.pressureToFlow = {true, 0.0, 1.0, 1.10, 0.24, 1.0, false};
+        p.color = {48, 92, 178, 255};
+        presets.push_back(p);
+    }
+
+    // 5. Carboncillo con Grano (poroso, dispersión orgánica, fuerte lectura del papel)
     {
         BrushPreset p{};
         p.id = "charcoal_grain";
         p.name = "Carboncillo Grano";
+        p.category = "Secos";
         p.family = BrushFamily::Charcoal;
         p.baseSizePx = 28.0;
         p.opacity = 0.90;
@@ -180,8 +258,12 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.angleDeg = 18.0;
         p.tipKind = TipKind::BitmapCharcoal;
         p.hasPaperGrain = true;
-        p.grainScale = 0.85;
+        p.canvasAbsorption = 1.18;
+        p.grainScale = 0.90;
         p.grainStrength = 0.78;
+        p.tipGrainStrength = 0.54;
+        p.tipGrainScale = 0.95;
+        p.tipGrainContrast = 1.30;
         p.scatterRatio = 0.08;
         p.rotationJitter = 0.45;
         p.sizeJitter = 0.10;
@@ -194,11 +276,12 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         presets.push_back(p);
     }
 
-    // 4. Pluma Caligráfica / Cincel (elipse rotada tipo Krita calligraphic)
+    // 6. Pluma Caligráfica / Cincel (elipse rotada tipo caligrafía)
     {
         BrushPreset p{};
         p.id = "calligraphy_chisel";
         p.name = "Pluma Caligráfica";
+        p.category = "Entintado";
         p.family = BrushFamily::Calligraphic;
         p.baseSizePx = 24.0;
         p.opacity = 1.0;
@@ -210,16 +293,18 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.followStrokeDirection = false;
         p.tipKind = TipKind::ProceduralEllipse;
         p.hasPaperGrain = false;
+        p.canvasAbsorption = 0.22;
         p.pressureToSize = {true, 0.0, 1.0, 1.15, 0.35, 1.0, false};
         p.color = {24, 28, 36, 255};
         presets.push_back(p);
     }
 
-    // 5. Aerógrafo Suave (LUT radial ultra limpio, acumulación gradual)
+    // 7. Aerógrafo Suave (LUT radial ultra limpio, acumulación gradual)
     {
         BrushPreset p{};
         p.id = "airbrush_soft";
         p.name = "Aerógrafo Suave";
+        p.category = "Húmedos";
         p.family = BrushFamily::Airbrush;
         p.baseSizePx = 76.0;
         p.opacity = 0.90;
@@ -229,6 +314,8 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.aspectRatio = 1.0;
         p.tipKind = TipKind::ProceduralCircle;
         p.hasPaperGrain = false;
+        p.canvasAbsorption = 0.32;
+        p.wetDilution = 0.20;
         p.pressureToSize = {true, 0.0, 1.0, 1.0, 0.55, 1.0, false};
         p.pressureToOpacity = {false, 0.0, 1.0, 1.0, 1.0, 1.0, false};
         p.pressureToFlow = {true, 0.0, 1.0, 1.25, 0.10, 1.0, false};
@@ -236,11 +323,12 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         presets.push_back(p);
     }
 
-    // 6. Pincel Óleo / Mezcla (cerdas + arrastre suave libmypaint + recogida de color)
+    // 8. Pincel Óleo / Mezcla (cerdas + arrastre suave + absorción húmeda del papel)
     {
         BrushPreset p{};
         p.id = "smudge_blend";
         p.name = "Pincel Óleo Mezcla";
+        p.category = "Húmedos";
         p.family = BrushFamily::SmudgeMix;
         p.baseSizePx = 42.0;
         p.opacity = 0.96;
@@ -252,10 +340,13 @@ std::vector<BrushPreset> BrushEngine::defaultPresets() {
         p.directionSmooth = 0.25;
         p.tipKind = TipKind::BitmapBristle;
         p.hasPaperGrain = true;
-        p.grainScale = 0.65;
-        p.grainStrength = 0.24;
+        p.canvasAbsorption = 0.78;
+        p.grainScale = 0.80;
+        p.grainStrength = 0.30;
+        p.tipGrainStrength = 0.15;
         p.smudgeLength = 0.76;
         p.colorRate = 0.22;
+        p.wetDilution = 0.35;
         p.pressureToSize = {true, 0.0, 1.0, 1.0, 0.50, 1.0, false};
         p.pressureToFlow = {true, 0.0, 1.0, 1.0, 0.25, 1.0, false};
         p.color = {215, 76, 60, 255};
@@ -311,11 +402,15 @@ void BrushEngine::setPreset(const BrushPreset& preset) {
 void BrushEngine::setPaperSurface(const SurfaceSystem* surface,
                                   PaperSurfaceType type,
                                   double docGrainScale,
-                                  double docGrainStrength) noexcept {
+                                  double docGrainStrength,
+                                  double docContrast,
+                                  double docBrightness) noexcept {
     m_paperSurface = surface;
     m_paperType = type;
     m_docGrainScale = std::clamp(docGrainScale, 0.2, 4.0);
     m_docGrainStrength = clamp01(docGrainStrength);
+    m_docContrast = std::clamp(docContrast, 0.25, 2.5);
+    m_docBrightness = std::clamp(docBrightness, -0.5, 0.5);
 }
 
 std::uint64_t BrushEngine::nextRng() noexcept {
@@ -445,7 +540,9 @@ float BrushEngine::sampleBitmapTip(TipKind kind, float u, float v) const noexcep
 
     const auto& buf = (kind == TipKind::BitmapGraphite)
         ? m_graphiteTip
-        : (kind == TipKind::BitmapCharcoal ? m_charcoalTip : m_bristleTip);
+        : (kind == TipKind::BitmapCharcoal
+               ? m_charcoalTip
+               : (kind == TipKind::BitmapChalk ? m_chalkTip : m_bristleTip));
     const float v00 = buf[static_cast<std::size_t>(y0 * kTipBitmapDim + x0)];
     const float v10 = buf[static_cast<std::size_t>(y0 * kTipBitmapDim + x1)];
     const float v01 = buf[static_cast<std::size_t>(y1 * kTipBitmapDim + x0)];
@@ -455,35 +552,120 @@ float BrushEngine::sampleBitmapTip(TipKind kind, float u, float v) const noexcep
     return a + (b - a) * ty;
 }
 
+float BrushEngine::sampleIntrinsicBrushGrain(double docX,
+                                             double docY,
+                                             float rawMask,
+                                             float pressure01) const noexcept {
+    const float ownStr = clamp01(static_cast<float>(m_preset.tipGrainStrength));
+    const bool hasCustomTex = (m_preset.customGrainWidth > 0 &&
+                               m_preset.customGrainHeight > 0 &&
+                               m_preset.customGrainAlpha.size() >=
+                                   static_cast<std::size_t>(m_preset.customGrainWidth * m_preset.customGrainHeight));
+    if (ownStr <= 0.005f && !hasCustomTex) {
+        return rawMask;
+    }
+
+    const double ownScale = std::clamp(m_preset.tipGrainScale, 0.2, 4.0);
+    float g = 1.0f;
+
+    if (hasCustomTex) {
+        const int gw = m_preset.customGrainWidth;
+        const int gh = m_preset.customGrainHeight;
+        const double sx = docX / ownScale;
+        const double sy = docY / ownScale;
+        auto wrap = [](int v, int mod) noexcept -> int {
+            const int r = v % mod;
+            return (r < 0) ? (r + mod) : r;
+        };
+        const int ix = static_cast<int>(std::floor(sx));
+        const int iy = static_cast<int>(std::floor(sy));
+        const float fx = static_cast<float>(sx - ix);
+        const float fy = static_cast<float>(sy - iy);
+        const int x0 = wrap(ix, gw);
+        const int y0 = wrap(iy, gh);
+        const int x1 = (x0 + 1) % gw;
+        const int y1 = (y0 + 1) % gh;
+        const float v00 = m_preset.customGrainAlpha[static_cast<std::size_t>(y0 * gw + x0)];
+        const float v10 = m_preset.customGrainAlpha[static_cast<std::size_t>(y0 * gw + x1)];
+        const float v01 = m_preset.customGrainAlpha[static_cast<std::size_t>(y1 * gw + x0)];
+        const float v11 = m_preset.customGrainAlpha[static_cast<std::size_t>(y1 * gw + x1)];
+        g = (v00 + (v10 - v00) * fx) * (1.0f - fy) + (v01 + (v11 - v01) * fx) * fy;
+    } else {
+        const float sx = static_cast<float>(docX / ownScale) * 0.65f;
+        const float sy = static_cast<float>(docY / ownScale) * 0.65f;
+        g = 0.58f * valueNoise2D(sx, sy) + 0.42f * valueNoise2D(sx * 2.4f + 31.0f, sy * 2.4f + 17.0f);
+    }
+
+    const float contrast = static_cast<float>(std::clamp(m_preset.tipGrainContrast, 0.25, 2.5));
+    const float gCal = clamp01((g - 0.5f) * contrast + 0.5f);
+    const float pressFill = clamp01(0.25f + pressure01 * 0.45f);
+    const float cutoff = (1.0f - rawMask) * (1.0f - pressFill * 0.35f);
+    const float tooth = clamp01((gCal - cutoff) * 2.15f);
+    const float effStr = hasCustomTex ? std::max(ownStr, 0.45f) : ownStr;
+    return clamp01(rawMask * ((1.0f - effStr) + effStr * tooth));
+}
+
 float BrushEngine::sampleGrainAtDoc(double docX,
                                     double docY,
                                     float rawMask,
                                     float pressure01,
                                     float* outToothCeiling) const noexcept {
-    // 1. Determinar qué superficie gobierna la textura:
-    //    Si el documento eligió un papel activo (!= None), ese papel anclado domina;
-    //    si el documento está en Liso (None) pero el pincel exige diente propio (lápiz/carboncillo), usa Bristol fino.
+    // Capa 1 (Textura propia del pincel): tiza, crayón, grafito o patrón embebido (.kpp/.abr)
+    float mask = sampleIntrinsicBrushGrain(docX, docY, rawMask, pressure01);
+
+    // Capa 2 (Textura universal del lienzo): se combina orgánicamente según canvasAbsorption
     PaperSurfaceType effectiveType = m_paperType;
-    double effectiveStrength = m_preset.grainStrength;
-    if (effectiveType != PaperSurfaceType::None) {
-        const double floorStrength = m_preset.hasPaperGrain ? 0.72 : 0.52;
-        effectiveStrength = clamp01(std::max(effectiveStrength, floorStrength) * (0.35 + 0.85 * m_docGrainStrength));
-    } else if (m_preset.hasPaperGrain) {
+    const double absorption = std::clamp(m_preset.canvasAbsorption, 0.0, 1.5);
+    double effectiveStrength = 0.0;
+
+    if (effectiveType != PaperSurfaceType::None && absorption > 0.005) {
+        const double baseFloor = m_preset.hasPaperGrain ? 0.68 : 0.48;
+        effectiveStrength = clamp01(std::max(m_preset.grainStrength, baseFloor) * m_docGrainStrength * absorption);
+    } else if (m_preset.hasPaperGrain && m_preset.tipGrainStrength <= 0.01 && absorption > 0.01) {
+        // Fallback suave cuando un pincel texturizado clásico se usa sobre lienzo liso
         effectiveType = PaperSurfaceType::FineBristol;
+        effectiveStrength = clamp01(m_preset.grainStrength * 0.55 * absorption);
     } else {
-        if (outToothCeiling) *outToothCeiling = 1.0f;
-        return rawMask;
+        if (outToothCeiling) {
+            if (m_preset.tipGrainStrength > 0.30) {
+                const float gMask = sampleIntrinsicBrushGrain(docX, docY, 0.72f, pressure01);
+                *outToothCeiling = clamp01(0.32f + gMask * 0.72f);
+            } else {
+                *outToothCeiling = 1.0f;
+            }
+        }
+        return mask;
     }
 
-    const bool isWet = (m_preset.family == BrushFamily::Airbrush || m_preset.family == BrushFamily::SmudgeMix);
-    const double effectiveScale = m_preset.grainScale * m_docGrainScale;
+    const bool isWet = (m_preset.family == BrushFamily::Airbrush ||
+                        m_preset.family == BrushFamily::SmudgeMix ||
+                        m_preset.wetDilution > 0.35);
+    const double effectiveScale = std::clamp(m_preset.grainScale * m_docGrainScale, 0.25, 4.0);
+
     if (m_paperSurface != nullptr) {
-        const float mod = m_paperSurface->modulateMask(
-            effectiveType, docX, docY, effectiveScale, rawMask, effectiveStrength, isWet, pressure01);
+        float mod = m_paperSurface->modulateMask(
+            effectiveType,
+            docX,
+            docY,
+            effectiveScale,
+            mask,
+            effectiveStrength,
+            m_docContrast,
+            m_docBrightness,
+            isWet,
+            pressure01);
+
+        if (isWet && m_preset.wetDilution > 0.02) {
+            const float dil = clamp01(static_cast<float>(m_preset.wetDilution));
+            const float edgeHalo = (mask < 0.45f) ? (1.0f + dil * 0.16f) : (1.0f - dil * 0.08f);
+            mod = clamp01(mod * edgeHalo);
+        }
+
         if (outToothCeiling) {
-            if (!isWet && m_paperType != PaperSurfaceType::None && effectiveStrength >= 0.45) {
-                const float h = m_paperSurface->sampleHeight(effectiveType, docX, docY, effectiveScale);
-                const float ceilMin = clamp01(0.18f + pressure01 * 0.42f);
+            if (!isWet && m_paperType != PaperSurfaceType::None && effectiveStrength >= 0.38) {
+                const float hRaw = m_paperSurface->sampleHeight(effectiveType, docX, docY, effectiveScale);
+                const float h = SurfaceSystem::calibrateHeight(hRaw, m_docContrast, m_docBrightness);
+                const float ceilMin = clamp01(0.16f + pressure01 * 0.42f);
                 *outToothCeiling = clamp01(ceilMin + (1.0f - ceilMin) * clamp01(h * 1.25f));
             } else {
                 *outToothCeiling = 1.0f;
@@ -493,12 +675,7 @@ float BrushEngine::sampleGrainAtDoc(double docX,
     }
 
     if (outToothCeiling) *outToothCeiling = 1.0f;
-    // Respaldo autónomo determinista en coordenadas de documento si no se conectó SurfaceSystem
-    const float sx = static_cast<float>(docX / std::max(0.25, effectiveScale));
-    const float sy = static_cast<float>(docY / std::max(0.25, effectiveScale));
-    const float g = 0.65f * valueNoise2D(sx, sy) + 0.35f * valueNoise2D(sx * 2.3f + 31.0f, sy * 2.3f + 17.0f);
-    const float str = clamp01(static_cast<float>(effectiveStrength));
-    return clamp01(rawMask * ((1.0f - str) + str * g));
+    return mask;
 }
 
 void BrushEngine::beginStroke(TiledLayerSurface& surface,
@@ -711,7 +888,10 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
     const bool isProcedural = (m_preset.tipKind == TipKind::ProceduralCircle ||
                                m_preset.tipKind == TipKind::ProceduralEllipse);
     const bool isCircularFast = (m_preset.tipKind == TipKind::ProceduralCircle && params.aspectRatio >= 0.99);
-    const bool checkGrain = (m_preset.hasPaperGrain || m_paperType != PaperSurfaceType::None);
+    const bool checkGrain = (m_preset.hasPaperGrain ||
+                             m_preset.tipGrainStrength > 0.005 ||
+                             m_preset.customGrainWidth > 0 ||
+                             (m_paperType != PaperSurfaceType::None && m_preset.canvasAbsorption > 0.005));
     const bool isEraser = m_preset.isEraser;
 
     const float srcR = static_cast<float>(m_preset.color.r);
@@ -886,7 +1066,10 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
     const float cosA = static_cast<float>(std::cos(-params.angleRad));
     const float sinA = static_cast<float>(std::sin(-params.angleRad));
     const float mixStrength = clamp01(static_cast<float>(params.flow * params.opacity));
-    const bool checkGrain = (m_preset.hasPaperGrain || m_paperType != PaperSurfaceType::None);
+    const bool checkGrain = (m_preset.hasPaperGrain ||
+                             m_preset.tipGrainStrength > 0.005 ||
+                             m_preset.customGrainWidth > 0 ||
+                             (m_paperType != PaperSurfaceType::None && m_preset.canvasAbsorption > 0.005));
 
     const int col0 = x0 / kTileSize;
     const int col1 = x1 / kTileSize;

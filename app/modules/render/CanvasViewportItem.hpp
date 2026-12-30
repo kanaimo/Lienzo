@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../brush/BrushEngine.hpp"
+#include "../brush/BrushImporter.hpp"
 #include "../document/CanvasDocument.hpp"
 #include "../geometry/RulerSystem.hpp"
 #include "../input/InputNormalizer.hpp"
@@ -19,6 +20,8 @@
 #include <vector>
 
 namespace studio {
+
+class BrushPreviewItem;
 
 class CanvasViewportItem : public QQuickItem {
     Q_OBJECT
@@ -42,11 +45,15 @@ class CanvasViewportItem : public QQuickItem {
     Q_PROPERTY(QColor brushColor READ brushColor NOTIFY brushChanged)
     Q_PROPERTY(QVariantList colorHistory READ colorHistory NOTIFY brushChanged)
     Q_PROPERTY(QVariantList recentBrushes READ recentBrushes NOTIFY brushChanged)
+    Q_PROPERTY(QVariantMap activeBrushDetails READ activeBrushDetails NOTIFY brushChanged)
+    Q_PROPERTY(QVariantList pendingImportBatch READ pendingImportBatch NOTIFY pendingImportBatchChanged)
 
     // Papel y Superficie Física anclada al documento (Doc 05)
     Q_PROPERTY(int paperSurfaceType READ paperSurfaceType NOTIFY documentChanged)
     Q_PROPERTY(qreal paperGrainScale READ paperGrainScale NOTIFY documentChanged)
     Q_PROPERTY(qreal paperGrainStrength READ paperGrainStrength NOTIFY documentChanged)
+    Q_PROPERTY(qreal paperContrast READ paperContrast NOTIFY documentChanged)
+    Q_PROPERTY(qreal paperBrightness READ paperBrightness NOTIFY documentChanged)
     Q_PROPERTY(bool paperVisible READ paperVisible NOTIFY layersChanged)
 
     // Reglas y geometría (Doc 06)
@@ -120,13 +127,13 @@ public:
     bool mirrorView() const noexcept;
     bool eyedropperMode() const noexcept { return m_eyedropperMode; }
 
-    void setPanX(qreal v);
-    void setPanY(qreal v);
-    void setZoom(qreal v);
-    void setRotationDeg(qreal deg);
-    void setPanMode(bool enabled);
-    void setMirrorView(bool enabled);
-    void setEyedropperMode(bool enabled);
+    Q_INVOKABLE void setPanX(qreal v);
+    Q_INVOKABLE void setPanY(qreal v);
+    Q_INVOKABLE void setZoom(qreal v);
+    Q_INVOKABLE void setRotationDeg(qreal deg);
+    Q_INVOKABLE void setPanMode(bool enabled);
+    Q_INVOKABLE void setMirrorView(bool enabled);
+    Q_INVOKABLE void setEyedropperMode(bool enabled);
     Q_INVOKABLE void resetCamera();
 
     // Pincel y Pintura
@@ -140,6 +147,8 @@ public:
     QColor brushColor() const noexcept { return m_activeColor; }
     QVariantList colorHistory() const { return m_colorHistory; }
     QVariantList recentBrushes() const { return m_recentBrushes; }
+    QVariantMap activeBrushDetails() const;
+    QVariantList pendingImportBatch() const;
 
     Q_INVOKABLE void setBrushSize(qreal px);
     Q_INVOKABLE void setBrushOpacity(qreal opacity);
@@ -152,16 +161,26 @@ public:
     Q_INVOKABLE void setBrushColorHsv(qreal hDeg, qreal s, qreal v);
     Q_INVOKABLE void recordColorInHistory(const QColor& c);
     Q_INVOKABLE bool importBrushWithDialog();
+    Q_INVOKABLE bool importFromPendingBatch(int index);
+    Q_INVOKABLE int importAllPendingBatch();
+    Q_INVOKABLE void updateActiveBrushParam(const QString& key, const QVariant& value);
+    Q_INVOKABLE void resetActiveBrushToFactory();
+    Q_INVOKABLE bool duplicateActiveBrush(const QString& newName);
+    Q_INVOKABLE void attachBrushPreview(QObject* previewObj);
     Q_INVOKABLE void showActiveBrushReport();
 
     // Papel y Superficie (Doc 05)
     int paperSurfaceType() const noexcept;
     qreal paperGrainScale() const noexcept;
     qreal paperGrainStrength() const noexcept;
+    qreal paperContrast() const noexcept;
+    qreal paperBrightness() const noexcept;
     bool paperVisible() const noexcept;
     Q_INVOKABLE void setPaperSurface(int type);
     Q_INVOKABLE void setPaperGrainScale(qreal scale);
     Q_INVOKABLE void setPaperGrainStrength(qreal strength);
+    Q_INVOKABLE void setPaperContrast(qreal contrast);
+    Q_INVOKABLE void setPaperBrightness(qreal brightness);
     Q_INVOKABLE void togglePaperVisible();
 
     // Reglas geométricas (Doc 06)
@@ -268,6 +287,8 @@ public:
 signals:
     void viewChanged();
     void brushChanged();
+    void pendingImportBatchChanged();
+    void brushPackReady();
     void rulerChanged();
     void tabsChanged();
     void vaultChanged();
@@ -345,6 +366,11 @@ private:
     void saveWorkspaceMetadata() const;
     void scanVaultDirectory();
     void emitActiveDocumentState(bool fullTextureUpload);
+    void syncBrushPreview();
+    bool isFactoryPresetId(const std::string& id) const;
+    QString userPresetsFilePath() const;
+    void loadUserPresetsFromDisk();
+    void saveUserPresetsToDisk() const;
 
     std::vector<DocumentTab> m_tabs;
     int m_activeTabIndex = 0;
@@ -352,6 +378,7 @@ private:
     // Soporte de Vista Dividida / Duplicada
     QPointer<CanvasViewportItem> m_splitPeer;
     QPointer<CanvasViewportItem> m_primaryOwner;
+    QPointer<BrushPreviewItem> m_brushPreview;
     std::shared_ptr<CanvasDocument> m_splitDoc;
 
     QString m_vaultFolderPath;
@@ -365,7 +392,9 @@ private:
 
     InputNormalizer m_normalizer;
     BrushEngine m_brushEngine;
+    std::vector<BrushPreset> m_factoryPresets;
     std::vector<BrushPreset> m_presets;
+    BrushImportBatch m_pendingImportBatch;
 
     int m_activePresetIndex = 0;
     qreal m_activeBrushSizePx = 14.0;

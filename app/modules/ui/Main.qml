@@ -41,6 +41,7 @@ ApplicationWindow {
 
     // Popover de ajustes de hoja / capa activa
     property var popoverLayerData: null
+    property int brushStudioTab: 0
 
     property int themeIndex: 0
     property real currentHueDeg: 215
@@ -275,6 +276,29 @@ ApplicationWindow {
         }
     }
 
+    component M3ScrollBar: ScrollBar {
+        id: sbRoot
+        policy: ScrollBar.AsNeeded
+        implicitWidth: orientation === Qt.Vertical ? 10 : 48
+        implicitHeight: orientation === Qt.Horizontal ? 10 : 48
+        padding: 2
+
+        background: Rectangle {
+            radius: 5
+            color: (sbRoot.hovered || sbRoot.pressed) ? m3.surfaceContainerHighest : "transparent"
+            opacity: 0.45
+        }
+
+        contentItem: Rectangle {
+            implicitWidth: sbRoot.orientation === Qt.Vertical ? 6 : 36
+            implicitHeight: sbRoot.orientation === Qt.Horizontal ? 6 : 36
+            radius: 3
+            color: sbRoot.pressed ? m3.primary : (sbRoot.hovered ? m3.onSurfaceVariant : m3.outline)
+            opacity: sbRoot.active ? 0.92 : 0.48
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+        }
+    }
+
     function syncHsvFromCanvas() {
         var c = canvas.brushColor
         var maxC = Math.max(c.r, Math.max(c.g, c.b))
@@ -331,7 +355,8 @@ ApplicationWindow {
             { kind: "Acción", title: "Guardar proyecto .canvas", actionId: "save_doc" },
             { kind: "Acción", title: "Exportar PNG / JPEG / OpenRaster (.ora)", actionId: "export_art" },
             { kind: "Acción", title: "Importar PNG/JPG como hoja", actionId: "import_layer" },
-            { kind: "Pincel", title: "Importar pincel (.myb / .gbr)", actionId: "import_brush" },
+            { kind: "Pincel", title: "Importar pincel (.abr / .kpp / .sut / .myb / .gbr)", actionId: "import_brush" },
+            { kind: "Pincel", title: "Abrir Estudio Avanzado de Pinceles", actionId: "brush_studio" },
             { kind: "Pincel", title: "Ver compatibilidad del pincel activo", actionId: "brush_report" },
             { kind: "Flipbook", title: "Alternar modo Flipbook (hojas de bloc)", actionId: "toggle_flipbook" },
             { kind: "Vista", title: "Alternar vista dividida / duplicada", actionId: "toggle_split" },
@@ -392,6 +417,7 @@ ApplicationWindow {
         else if (actionId === "export_art") canvas.exportArtworkWithDialog()
         else if (actionId === "import_layer") canvas.importImageAsLayerWithDialog()
         else if (actionId === "import_brush") canvas.importBrushWithDialog()
+        else if (actionId === "brush_studio") brushEditorPopup.open()
         else if (actionId === "brush_report") canvas.showActiveBrushReport()
         else if (actionId === "toggle_flipbook") canvas.toggleFlipbookMode()
         else if (actionId === "toggle_split") canvas.toggleSplitDuplicate()
@@ -441,6 +467,7 @@ ApplicationWindow {
         target: canvas
         function onBrushChanged() { root.syncHsvFromCanvas() }
         function onExchangeReportReady() { exchangeReportPopup.open() }
+        function onBrushPackReady() { brushPackPopup.open() }
         function onRulerChanged() { rulerOverlay.requestPaint() }
         function onViewChanged() { rulerOverlay.requestPaint() }
         function onLayersChanged() { root.refreshPopoverData() }
@@ -559,6 +586,8 @@ ApplicationWindow {
                 Layout.rightMargin: 12
                 Layout.bottomMargin: 12
                 clip: true
+                ScrollBar.vertical: M3ScrollBar {}
+                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
 
                 Column {
                     width: projCol.width - 28
@@ -1273,6 +1302,8 @@ ApplicationWindow {
                                 Layout.fillHeight: true
                                 Layout.margins: 12
                                 clip: true
+                                ScrollBar.vertical: M3ScrollBar {}
+                                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
 
                                 Column {
                                     width: Math.max(220, artistDockExpanded.width - 28)
@@ -1595,18 +1626,23 @@ ApplicationWindow {
 
                                                 RowLayout {
                                                     width: parent.width - 24
-                                                    spacing: 8
+                                                    spacing: 6
                                                     M3Button {
                                                         Layout.fillWidth: true
-                                                        text: canvas.eraserMode ? "Borrador activo (E)" : "Borrador (E)"
+                                                        text: canvas.eraserMode ? "Borrador ON (E)" : "Borrador (E)"
                                                         variant: canvas.eraserMode ? "danger" : "outlined"
                                                         boldText: canvas.eraserMode
                                                         onClicked: canvas.setEraserMode(!canvas.eraserMode)
                                                     }
                                                     M3Button {
-                                                        text: "+ .myb / .gbr"
+                                                        text: "+ Importar"
                                                         variant: "tonal"
                                                         onClicked: canvas.importBrushWithDialog()
+                                                    }
+                                                    M3Button {
+                                                        text: "Ajustes"
+                                                        variant: "filled"
+                                                        onClicked: brushEditorPopup.open()
                                                     }
                                                     M3Button {
                                                         text: "Info"
@@ -1622,6 +1658,22 @@ ApplicationWindow {
                                                     Text { text: Math.round(canvas.brushSizePx) + " px"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                 }
                                                 M3Slider { width: parent.width - 24; from: 1; to: 220; value: canvas.brushSizePx; onMoved: canvas.setBrushSize(value) }
+
+                                                RowLayout {
+                                                    width: parent.width - 24
+                                                    Text { text: "Opacidad"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                                    Item { Layout.fillWidth: true }
+                                                    Text { text: Math.round(canvas.brushOpacity * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                                                }
+                                                M3Slider { width: parent.width - 24; from: 0.05; to: 1.0; value: canvas.brushOpacity; onMoved: canvas.setBrushOpacity(value) }
+
+                                                RowLayout {
+                                                    width: parent.width - 24
+                                                    Text { text: "Flujo"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                                    Item { Layout.fillWidth: true }
+                                                    Text { text: Math.round(canvas.brushFlow * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                                                }
+                                                M3Slider { width: parent.width - 24; from: 0.05; to: 1.0; value: canvas.brushFlow; onMoved: canvas.setBrushFlow(value) }
 
                                                 RowLayout {
                                                     width: parent.width - 24
@@ -1705,6 +1757,22 @@ ApplicationWindow {
                                                     Text { text: Math.round(canvas.paperGrainStrength * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
                                                 }
                                                 M3Slider { width: parent.width - 24; from: 0.0; to: 1.0; value: canvas.paperGrainStrength; onMoved: canvas.setPaperGrainStrength(value) }
+
+                                                RowLayout {
+                                                    width: parent.width - 24
+                                                    Text { text: "Contraste"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                                    Item { Layout.fillWidth: true }
+                                                    Text { text: Math.round(canvas.paperContrast * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                                                }
+                                                M3Slider { width: parent.width - 24; from: 0.4; to: 2.2; stepSize: 0.05; value: canvas.paperContrast; onMoved: canvas.setPaperContrast(value) }
+
+                                                RowLayout {
+                                                    width: parent.width - 24
+                                                    Text { text: "Neutro"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                                    Item { Layout.fillWidth: true }
+                                                    Text { text: (canvas.paperBrightness >= 0 ? "+" : "") + Math.round(canvas.paperBrightness * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                                                }
+                                                M3Slider { width: parent.width - 24; from: -0.4; to: 0.4; stepSize: 0.02; value: canvas.paperBrightness; onMoved: canvas.setPaperBrightness(value) }
                                             }
                                         }
                                     }
@@ -2183,6 +2251,7 @@ ApplicationWindow {
                             clip: true
                             spacing: 8
                             model: canvas.layersModel
+                            ScrollBar.vertical: M3ScrollBar {}
                             delegate: Rectangle {
                                 width: ListView.view.width
                                 height: 76
@@ -2588,6 +2657,7 @@ ApplicationWindow {
             ListView {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 clip: true; spacing: 6; model: commandModel
+                ScrollBar.vertical: M3ScrollBar {}
                 delegate: Rectangle {
                     width: ListView.view.width; height: 42; radius: 12
                     color: cmdMa.containsMouse ? m3.secondaryContainer : m3.surfaceContainer
@@ -2602,26 +2672,559 @@ ApplicationWindow {
         }
     }
 
+    // =========================================================================
+    // ESTUDIO AVANZADO DE PINCELES (MODAL MATERIAL DESIGN 3 + PRUEBA EN VIVO)
+    // =========================================================================
+    Popup {
+        id: brushEditorPopup
+        anchors.centerIn: parent
+        width: Math.min(548, root.width - 20)
+        height: Math.min(660, root.height - 24)
+        modal: true
+        focus: true
+        padding: 18
+        property bool showSaveCopyBar: false
+
+        background: Rectangle {
+            color: m3.surfaceContainerHigh
+            border.color: m3.outlineVariant
+            border.width: 1
+            radius: 22
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                        text: canvas.activeBrushDetails.name || "Pincel"
+                        color: m3.onSurface
+                        font.pixelSize: root.uiFontLg
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        text: (canvas.activeBrushDetails.family || "") + " · " + (canvas.activeBrushDetails.tipKind || "")
+                        color: m3.onSurfaceVariant
+                        font.pixelSize: root.uiFontXs
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
+                M3Button {
+                    text: "Guardar copia"
+                    variant: "tonal"
+                    onClicked: {
+                        brushEditorPopup.showSaveCopyBar = !brushEditorPopup.showSaveCopyBar
+                        if (brushEditorPopup.showSaveCopyBar) {
+                            brushCopyNameField.text = (canvas.activeBrushDetails.name || "Pincel") + " (Copia)"
+                            brushCopyNameField.forceActiveFocus()
+                        }
+                    }
+                }
+                M3Button {
+                    text: "Restablecer"
+                    variant: "outlined"
+                    onClicked: canvas.resetActiveBrushToFactory()
+                }
+                M3Button {
+                    text: "✕"
+                    variant: "text"
+                    implicitWidth: 34
+                    fontSizePx: root.uiFontMd
+                    onClicked: brushEditorPopup.close()
+                }
+            }
+
+            RowLayout {
+                visible: brushEditorPopup.showSaveCopyBar
+                Layout.fillWidth: true
+                spacing: 8
+                M3TextField {
+                    id: brushCopyNameField
+                    Layout.fillWidth: true
+                    implicitHeight: root.uiBtnSmH
+                    placeholderText: "Nombre de la copia personalizada..."
+                }
+                M3Button {
+                    text: "Crear copia"
+                    variant: "filled"
+                    onClicked: {
+                        canvas.duplicateActiveBrush(brushCopyNameField.text)
+                        brushEditorPopup.showSaveCopyBar = false
+                    }
+                }
+            }
+
+            // Área interactiva de prueba en vivo
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 136
+                radius: 14
+                color: m3.surfaceContainerLowest
+                border.color: m3.outlineVariant
+                clip: true
+
+                BrushPreviewItem {
+                    id: brushPreviewPad
+                    anchors.fill: parent
+                    Component.onCompleted: canvas.attachBrushPreview(brushPreviewPad)
+                }
+
+                RowLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 8
+                    spacing: 6
+                    Rectangle {
+                        radius: 8
+                        color: "#B3191C22"
+                        implicitWidth: previewHint.implicitWidth + 14
+                        implicitHeight: 24
+                        Text {
+                            id: previewHint
+                            anchors.centerIn: parent
+                            text: "Prueba aquí con ratón o lápiz"
+                            color: "#E3E2E9"
+                            font.pixelSize: 11
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    M3Button {
+                        text: "Trazo muestra"
+                        variant: "tonal"
+                        implicitHeight: 26
+                        onClicked: brushPreviewPad.drawSampleStroke()
+                    }
+                    M3Button {
+                        text: "Limpiar"
+                        variant: "outlined"
+                        implicitHeight: 26
+                        onClicked: brushPreviewPad.clearPreview()
+                    }
+                }
+            }
+
+            // Selector de 4 secciones M3
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: [
+                        { idx: 0, label: "Punta" },
+                        { idx: 1, label: "Textura" },
+                        { idx: 2, label: "Dinámicas" },
+                        { idx: 3, label: "Mezcla" }
+                    ]
+                    delegate: M3Button {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        radiusPx: 17
+                        text: modelData.label
+                        active: root.brushStudioTab === modelData.idx
+                        variant: active ? "filled" : "tonal"
+                        onClicked: root.brushStudioTab = modelData.idx
+                    }
+                }
+            }
+
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                ScrollBar.vertical: M3ScrollBar {}
+                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+                Column {
+                    id: brushStudioCol
+                    width: brushEditorPopup.width - 52
+                    spacing: 12
+
+                    // SECCIÓN 0: PUNTA Y TRAZO
+                    Column {
+                        visible: root.brushStudioTab === 0
+                        width: parent.width
+                        spacing: 10
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Espaciado entre dabs"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.spacingRatio || 0.12) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.02; to: 1.0; stepSize: 0.01; value: canvas.activeBrushDetails.spacingRatio || 0.12; onMoved: canvas.updateActiveBrushParam("spacingRatio", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Ángulo fijo"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round(canvas.activeBrushDetails.angleDeg || 0) + "°"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: -180; to: 180; stepSize: 1; value: canvas.activeBrushDetails.angleDeg || 0; onMoved: canvas.updateActiveBrushParam("angleDeg", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Proporción / Achatamiento"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.aspectRatio || 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.10; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.aspectRatio || 1.0; onMoved: canvas.updateActiveBrushParam("aspectRatio", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Seguir dirección del trazo"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.followStrokeDirection)
+                                onToggled: canvas.updateActiveBrushParam("followStrokeDirection", checked)
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Suavizado de dirección"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.directionSmooth || 0.35) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 0.95; stepSize: 0.02; value: canvas.activeBrushDetails.directionSmooth || 0.35; onMoved: canvas.updateActiveBrushParam("directionSmooth", value) }
+                    }
+
+                    // SECCIÓN 1: TEXTURA DUAL (LIENZO GLOBAL + MATERIAL DEL PINCEL)
+                    Column {
+                        visible: root.brushStudioTab === 1
+                        width: parent.width
+                        spacing: 10
+
+                        Rectangle {
+                            width: parent.width
+                            height: texInfoText.implicitHeight + 16
+                            radius: 10
+                            color: m3.surfaceContainer
+                            border.color: m3.outlineVariant
+                            Text {
+                                id: texInfoText
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                text: "Textura dual: el grano propio del pincel (tiza, crayón, grafito o patrón) se combina con el diente del papel global del documento."
+                                color: m3.onSurfaceVariant
+                                font.pixelSize: root.uiFontXs
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Activar interacción con textura"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.hasPaperGrain)
+                                onToggled: canvas.updateActiveBrushParam("hasPaperGrain", checked)
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Absorción del lienzo global"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.canvasAbsorption !== undefined ? canvas.activeBrushDetails.canvasAbsorption : 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.5; stepSize: 0.02; value: canvas.activeBrushDetails.canvasAbsorption !== undefined ? canvas.activeBrushDetails.canvasAbsorption : 1.0; onMoved: canvas.updateActiveBrushParam("canvasAbsorption", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Fuerza de textura propia del pincel"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.tipGrainStrength || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.tipGrainStrength || 0.0; onMoved: canvas.updateActiveBrushParam("tipGrainStrength", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Escala de textura propia"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: (canvas.activeBrushDetails.tipGrainScale || 1.0).toFixed(2) + "×"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.25; to: 4.0; stepSize: 0.05; value: canvas.activeBrushDetails.tipGrainScale || 1.0; onMoved: canvas.updateActiveBrushParam("tipGrainScale", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Contraste de textura propia"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.tipGrainContrast || 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.3; to: 2.4; stepSize: 0.05; value: canvas.activeBrushDetails.tipGrainContrast || 1.0; onMoved: canvas.updateActiveBrushParam("tipGrainContrast", value) }
+                    }
+
+                    // SECCIÓN 2: DINÁMICAS DE PRESIÓN, INCLINACIÓN Y DISPERSIÓN
+                    Column {
+                        visible: root.brushStudioTab === 2
+                        width: parent.width
+                        spacing: 10
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Presión → Tamaño"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.pressureToSize)
+                                onToggled: canvas.updateActiveBrushParam("pressureToSize", checked)
+                            }
+                        }
+                        M3Slider {
+                            enabled: Boolean(canvas.activeBrushDetails.pressureToSize)
+                            width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02
+                            value: canvas.activeBrushDetails.pressureToSizeMin || 0.25
+                            onMoved: canvas.updateActiveBrushParam("pressureToSizeMin", value)
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Presión → Opacidad"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.pressureToOpacity)
+                                onToggled: canvas.updateActiveBrushParam("pressureToOpacity", checked)
+                            }
+                        }
+                        M3Slider {
+                            enabled: Boolean(canvas.activeBrushDetails.pressureToOpacity)
+                            width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02
+                            value: canvas.activeBrushDetails.pressureToOpacityMin || 0.20
+                            onMoved: canvas.updateActiveBrushParam("pressureToOpacityMin", value)
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Presión → Flujo"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.pressureToFlow)
+                                onToggled: canvas.updateActiveBrushParam("pressureToFlow", checked)
+                            }
+                        }
+                        M3Slider {
+                            enabled: Boolean(canvas.activeBrushDetails.pressureToFlow)
+                            width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02
+                            value: canvas.activeBrushDetails.pressureToFlowMin || 0.20
+                            onMoved: canvas.updateActiveBrushParam("pressureToFlowMin", value)
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Inclinación → Sombreado plano"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.tiltToAspect || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.tiltToAspect || 0.0; onMoved: canvas.updateActiveBrushParam("tiltToAspect", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Inclinación → Orientación"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.tiltToAngle || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.tiltToAngle || 0.0; onMoved: canvas.updateActiveBrushParam("tiltToAngle", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Dispersión (Scatter)"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.scatterRatio || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 2.0; stepSize: 0.02; value: canvas.activeBrushDetails.scatterRatio || 0.0; onMoved: canvas.updateActiveBrushParam("scatterRatio", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Variación aleatoria de tamaño"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.sizeJitter || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.sizeJitter || 0.0; onMoved: canvas.updateActiveBrushParam("sizeJitter", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Variación aleatoria de rotación"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.rotationJitter || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.rotationJitter || 0.0; onMoved: canvas.updateActiveBrushParam("rotationJitter", value) }
+                    }
+
+                    // SECCIÓN 3: MEZCLA Y DILUCIÓN HÚMEDA
+                    Column {
+                        visible: root.brushStudioTab === 3
+                        width: parent.width
+                        spacing: 10
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Arrastre / Mezcla (Smudge)"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.smudgeLength || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.smudgeLength || 0.0; onMoved: canvas.updateActiveBrushParam("smudgeLength", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Recarga de pigmento (Color Rate)"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.colorRate !== undefined ? canvas.activeBrushDetails.colorRate : 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.colorRate !== undefined ? canvas.activeBrushDetails.colorRate : 1.0; onMoved: canvas.updateActiveBrushParam("colorRate", value) }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Dilución húmeda y borde acuarela"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Item { Layout.fillWidth: true }
+                            Text { text: Math.round((canvas.activeBrushDetails.wetDilution || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                        }
+                        M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.wetDilution || 0.0; onMoved: canvas.updateActiveBrushParam("wetDilution", value) }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SELECTOR DE PAQUETE DE PINCELES (.ABR / .BUNDLE)
+    // =========================================================================
+    Popup {
+        id: brushPackPopup
+        anchors.centerIn: parent
+        width: Math.min(480, root.width - 24)
+        height: Math.min(540, root.height - 32)
+        modal: true
+        focus: true
+        padding: 18
+
+        background: Rectangle {
+            color: m3.surfaceContainerHigh
+            border.color: m3.outlineVariant
+            border.width: 1
+            radius: 22
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: "Pinceles en el paquete (" + canvas.pendingImportBatch.length + ")"
+                    color: m3.onSurface
+                    font.pixelSize: root.uiFontLg
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+                M3Button {
+                    text: "✕"
+                    variant: "text"
+                    implicitWidth: 32
+                    onClicked: brushPackPopup.close()
+                }
+            }
+
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 8
+                model: canvas.pendingImportBatch
+                ScrollBar.vertical: M3ScrollBar {}
+                delegate: Rectangle {
+                    width: ListView.view.width
+                    height: 54
+                    radius: 12
+                    color: m3.surfaceContainer
+                    border.color: m3.outlineVariant
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 10
+                        spacing: 8
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                text: modelData.name
+                                color: m3.onSurface
+                                font.pixelSize: root.uiFontSm
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: modelData.sourceFormat + " · " + modelData.sizePx + " px" + (modelData.hasCustomTip ? " · Punta bitmap" : "") + (modelData.hasCustomGrain ? " · Textura" : "")
+                                color: m3.onSurfaceVariant
+                                font.pixelSize: root.uiFontXs
+                                elide: Text.ElideRight
+                            }
+                        }
+                        M3Button {
+                            text: "Añadir"
+                            variant: "tonal"
+                            onClicked: canvas.importFromPendingBatch(modelData.index)
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                M3Button {
+                    text: "Cerrar"
+                    variant: "text"
+                    onClicked: brushPackPopup.close()
+                }
+                Item { Layout.fillWidth: true }
+                M3Button {
+                    text: "Importar todos (" + canvas.pendingImportBatch.length + ")"
+                    variant: "filled"
+                    radiusPx: 18
+                    onClicked: {
+                        canvas.importAllPendingBatch()
+                        brushPackPopup.close()
+                    }
+                }
+            }
+        }
+    }
+
     Popup {
         id: exchangeReportPopup
         anchors.centerIn: parent
-        width: Math.min(450, root.width - 24)
+        width: Math.min(460, root.width - 24)
+        height: Math.min(500, root.height - 40)
         modal: true; focus: true; padding: 20
         background: Rectangle { color: m3.surfaceContainerHigh; border.color: m3.outlineVariant; border.width: 1; radius: 22 }
 
-        contentItem: Column {
+        contentItem: ColumnLayout {
             spacing: 12
-            Text { text: "Informe — " + (canvas.lastExchangeReport.format || ""); color: m3.onSurface; font.pixelSize: root.uiFontLg; font.weight: Font.DemiBold; width: parent.width; wrapMode: Text.WordWrap }
-            Text {
-                visible: (canvas.lastExchangeReport.errorMessage || "").length > 0
-                text: canvas.lastExchangeReport.errorMessage || ""
-                color: m3.onErrorContainer; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: parent.width
+            Text { text: "Informe — " + (canvas.lastExchangeReport.format || ""); color: m3.onSurface; font.pixelSize: root.uiFontLg; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                ScrollBar.vertical: M3ScrollBar {}
+                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
+                Column {
+                    width: exchangeReportPopup.width - 48
+                    spacing: 8
+                    Text {
+                        visible: (canvas.lastExchangeReport.errorMessage || "").length > 0
+                        text: canvas.lastExchangeReport.errorMessage || ""
+                        color: m3.onErrorContainer; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: parent.width
+                    }
+                    Repeater { model: canvas.lastExchangeReport.preserved || []; delegate: Text { text: "✓ " + modelData; color: "#34D399"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 52 } }
+                    Repeater { model: canvas.lastExchangeReport.approximated || []; delegate: Text { text: "~ " + modelData; color: "#FBBF24"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 52 } }
+                    Repeater { model: canvas.lastExchangeReport.unsupported || []; delegate: Text { text: "! " + modelData; color: "#F87171"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 52 } }
+                }
             }
-            Repeater { model: canvas.lastExchangeReport.preserved || []; delegate: Text { text: "✓ " + modelData; color: "#34D399"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 40 } }
-            Repeater { model: canvas.lastExchangeReport.approximated || []; delegate: Text { text: "~ " + modelData; color: "#FBBF24"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 40 } }
-            Repeater { model: canvas.lastExchangeReport.unsupported || []; delegate: Text { text: "! " + modelData; color: "#F87171"; font.pixelSize: root.uiFontSm; wrapMode: Text.WordWrap; width: exchangeReportPopup.width - 40 } }
             M3Button {
-                anchors.right: parent.right
+                Layout.alignment: Qt.AlignRight
                 text: "Entendido"
                 variant: "filled"
                 radiusPx: 18

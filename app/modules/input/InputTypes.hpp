@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -80,6 +81,10 @@ struct ResponseCurve {
     double minOut = 0.0;
     double maxOut = 1.0;
     bool invert = false;
+
+    int pointCount = 0;
+    std::array<float, 8> ptsX{0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<float, 8> ptsY{0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
     double evaluate(double raw) const noexcept;
 };

@@ -6,8 +6,12 @@
 #include "io/ImageExchange.hpp"
 #include "surface/SurfaceSystem.hpp"
 
+#include "miniz.h"
+#include "sqlite3.h"
+
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -539,6 +543,185 @@ int main() {
         std::cout << "[OK] Flipbook unificado (holdFrames + Onion Skin) y persistencia .canvas v2" << std::endl;
     }
 
-    std::cout << "=== Todas las pruebas Fase 2 + Fase 3 + Fase 4 aprobadas ===" << std::endl;
+    // 11. Pruebas Motor Maduro: Calibracion universal de papel, textura dual, Opacidad x Flujo y curvas
+    {
+        SurfaceSystem surf;
+        const float rawMid = 0.70f;
+        const float highContrast = SurfaceSystem::calibrateHeight(rawMid, 1.8, 0.0);
+        const float brightShift = SurfaceSystem::calibrateHeight(rawMid, 1.0, 0.25);
+        TEST_CHECK(highContrast > rawMid);
+        TEST_CHECK(std::abs(brightShift - 0.95f) < 1e-4f);
+
+        // Curva multipunto
+        ResponseCurve curve{};
+        curve.enabled = true;
+        curve.minOut = 0.0;
+        curve.maxOut = 1.0;
+        curve.pointCount = 3;
+        curve.ptsX = {0.0f, 0.5f, 1.0f};
+        curve.ptsY = {0.1f, 0.8f, 1.0f};
+        TEST_CHECK(std::abs(curve.evaluate(0.25) - 0.45) < 1e-4);
+        TEST_CHECK(std::abs(curve.evaluate(0.50) - 0.80) < 1e-4);
+
+        // Presets Tiza Pastel y Crayon Cera + separacion Opacidad vs Flujo
+        const auto presets = BrushEngine::defaultPresets();
+        TEST_CHECK(presets.size() >= 8);
+        bool hasChalk = false, hasCrayon = false;
+        for (const auto& pr : presets) {
+            if (pr.tipKind == TipKind::BitmapChalk) hasChalk = true;
+            if (pr.id == "builtin_crayon") hasCrayon = true;
+        }
+        TEST_CHECK(hasChalk && hasCrayon);
+
+        CanvasDocument doc(512, 512, "Dual Texture Test");
+        doc.setPaperSurface(PaperSurfaceType::CharcoalLaid, 1.0, 0.90);
+        doc.setPaperCalibration(1.0, 0.90, 1.6, 0.0);
+
+        BrushEngine engine;
+        BrushPreset chalk = presets[6]; // Tiza Pastel
+        chalk.baseSizePx = 30.0;
+        chalk.opacity = 0.45;
+        chalk.flow = 0.55;
+        chalk.color = ColorRGBA8{30, 60, 180, 255};
+        engine.setPreset(chalk);
+
+        const auto sChalk = buildSyntheticStroke(100.0, 200.0, 260.0, 200.0, 25);
+        TEST_CHECK(doc.beginStroke(engine, sChalk.front()));
+        for (std::size_t i = 1; i < sChalk.size(); ++i) doc.continueStroke(engine, sChalk[i]);
+        doc.endStroke(engine);
+
+        std::vector<TileDirtyUpload> uploads;
+        doc.syncComposite(uploads, true);
+        // Al tener opacity=0.45 sobre papel claro, ningun pixel del trazo debe quedar totalmente negro/saturado
+        const ColorRGBA8 chalkPx = doc.sampleCompositePixel(180, 200);
+        TEST_CHECK(chalkPx.b > chalkPx.r);
+        std::cout << "[OK] Calibracion universal, textura dual (tiza/crayon), curvas y Opacidad x Flujo" << std::endl;
+    }
+
+    // 12. Pruebas Importadores Clean-Room: .ABR (v1), .KPP (PNG tEXt XML) y .SUT (SQLite)
+    {
+        // 12a. .ABR v1 sintético con 1 pincel paramétrico
+        std::vector<std::uint8_t> abrBytes;
+        auto pushBe16 = [&](std::uint16_t v) {
+            abrBytes.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            abrBytes.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        };
+        auto pushBe32 = [&](std::uint32_t v) {
+            abrBytes.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFF));
+            abrBytes.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFF));
+            abrBytes.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            abrBytes.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        };
+        pushBe16(1); // version 1
+        pushBe16(1); // count 1
+        pushBe16(1); // brush type 1 (computed)
+        pushBe32(14); // payload size
+        pushBe32(0);  // misc
+        pushBe16(22); // radius = 22 -> diameter 44px
+        pushBe16(18); // spacing = 18%
+        pushBe16(static_cast<std::uint16_t>(-30)); // angle
+        pushBe16(50); // roundness = 50% -> aspectRatio 0.5
+        pushBe16(85); // hardness = 85%
+        const auto abrBatch = BrushImporter::importAbrBytes(abrBytes, "AbrPrueba");
+        TEST_CHECK(abrBatch.success);
+        TEST_CHECK(abrBatch.presets.size() == 1);
+        TEST_CHECK(std::abs(abrBatch.presets[0].baseSizePx - 44.0) < 1e-4);
+        TEST_CHECK(std::abs(abrBatch.presets[0].aspectRatio - 0.50) < 1e-4);
+
+        // 12b. .KPP PNG sintético con chunk tEXt "preset" XML
+        std::vector<std::uint8_t> kppBytes = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+        auto appendPngChunk = [&](const char tag[4], const std::vector<std::uint8_t>& payload) {
+            const std::uint32_t len = static_cast<std::uint32_t>(payload.size());
+            kppBytes.push_back(static_cast<std::uint8_t>((len >> 24) & 0xFF));
+            kppBytes.push_back(static_cast<std::uint8_t>((len >> 16) & 0xFF));
+            kppBytes.push_back(static_cast<std::uint8_t>((len >> 8) & 0xFF));
+            kppBytes.push_back(static_cast<std::uint8_t>(len & 0xFF));
+            kppBytes.insert(kppBytes.end(), tag, tag + 4);
+            kppBytes.insert(kppBytes.end(), payload.begin(), payload.end());
+            kppBytes.insert(kppBytes.end(), 4, 0); // CRC dummy (decodificador clean-room no falla por CRC en test)
+        };
+        std::vector<std::uint8_t> ihdr = {0,0,0,2, 0,0,0,2, 8,0, 0,0,0};
+        appendPngChunk("IHDR", ihdr);
+        const std::string kppXml =
+            "<Preset name=\"Tinta KPP Prueba\" painter=\"pixelbrush\">"
+            "<param name=\"size\">36</param>"
+            "<param name=\"OpacityValue\">0.82</param>"
+            "<param name=\"FlowValue\">0.64</param>"
+            "<param name=\"Texture/Pattern/Enabled\">true</param>"
+            "<param name=\"Texture/Pattern/Strength\">0.55</param>"
+            "</Preset>";
+        std::vector<std::uint8_t> textPayload;
+        const std::string kw = "preset";
+        textPayload.insert(textPayload.end(), kw.begin(), kw.end());
+        textPayload.push_back(0);
+        textPayload.insert(textPayload.end(), kppXml.begin(), kppXml.end());
+        appendPngChunk("tEXt", textPayload);
+        appendPngChunk("IEND", {});
+
+        BrushPreset kppPreset{};
+        const PresetCompatibilityReport kppRep = BrushImporter::importKppBytes(kppBytes, "KppTest", kppPreset);
+        TEST_CHECK(kppRep.success);
+        TEST_CHECK(kppPreset.name == "Tinta KPP Prueba");
+        TEST_CHECK(std::abs(kppPreset.baseSizePx - 36.0) < 1e-4);
+        TEST_CHECK(std::abs(kppPreset.opacity - 0.82) < 1e-4);
+        TEST_CHECK(std::abs(kppPreset.flow - 0.64) < 1e-4);
+        TEST_CHECK(kppPreset.hasPaperGrain);
+
+        // 12c. .SUT SQLite sintético con tablas Node, Variant y MaterialFile (PNG real comprimido con miniz)
+        const std::string sutPath = (std::filesystem::temp_directory_path() / "phase5_test_brush.sut").string();
+        std::filesystem::remove(sutPath);
+        {
+            sqlite3* db = nullptr;
+            TEST_CHECK(sqlite3_open_v2(sutPath.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK);
+            TEST_CHECK(sqlite3_exec(db,
+                "CREATE TABLE Node(NodeName TEXT, NodeVariantId INTEGER);"
+                "CREATE TABLE Variant(VariantId INTEGER, BrushSize REAL, BrushInterval REAL, BrushOpacity REAL, BrushHardness REAL);"
+                "CREATE TABLE MaterialFile(FileData BLOB);"
+                "INSERT INTO Node VALUES('Pluma CSP Test', 7);"
+                "INSERT INTO Variant VALUES(7, 28.0, 12.0, 90.0, 75.0);",
+                nullptr, nullptr, nullptr) == SQLITE_OK);
+
+            // Construir mini PNG 2x2 grayscale válido con miniz
+            std::vector<std::uint8_t> pngTip = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+            auto pushPngChunk = [&](const char tag[4], const std::vector<std::uint8_t>& pl) {
+                const std::uint32_t len = static_cast<std::uint32_t>(pl.size());
+                pngTip.push_back(static_cast<std::uint8_t>((len >> 24) & 0xFF));
+                pngTip.push_back(static_cast<std::uint8_t>((len >> 16) & 0xFF));
+                pngTip.push_back(static_cast<std::uint8_t>((len >> 8) & 0xFF));
+                pngTip.push_back(static_cast<std::uint8_t>(len & 0xFF));
+                pngTip.insert(pngTip.end(), tag, tag + 4);
+                pngTip.insert(pngTip.end(), pl.begin(), pl.end());
+                pngTip.insert(pngTip.end(), 4, 0);
+            };
+            pushPngChunk("IHDR", {0,0,0,2, 0,0,0,2, 8,0, 0,0,0});
+            const std::uint8_t scan[6] = {0, 0, 255, 0, 255, 0};
+            mz_ulong cmpLen = mz_compressBound(sizeof(scan));
+            std::vector<std::uint8_t> cmp(cmpLen);
+            TEST_CHECK(mz_compress(cmp.data(), &cmpLen, scan, sizeof(scan)) == MZ_OK);
+            cmp.resize(cmpLen);
+            pushPngChunk("IDAT", cmp);
+            pushPngChunk("IEND", {});
+
+            sqlite3_stmt* ins = nullptr;
+            TEST_CHECK(sqlite3_prepare_v2(db, "INSERT INTO MaterialFile(FileData) VALUES(?);", -1, &ins, nullptr) == SQLITE_OK);
+            sqlite3_bind_blob(ins, 1, pngTip.data(), static_cast<int>(pngTip.size()), SQLITE_TRANSIENT);
+            TEST_CHECK(sqlite3_step(ins) == SQLITE_DONE);
+            sqlite3_finalize(ins);
+            sqlite3_close_v2(db);
+        }
+
+        BrushPreset sutPreset{};
+        const PresetCompatibilityReport sutRep = BrushImporter::importSutFile(sutPath, sutPreset);
+        TEST_CHECK(sutRep.success);
+        TEST_CHECK(sutPreset.name == "Pluma CSP Test");
+        TEST_CHECK(std::abs(sutPreset.baseSizePx - 28.0) < 1e-4);
+        TEST_CHECK(sutPreset.tipKind == TipKind::CustomBitmap);
+        TEST_CHECK(sutPreset.customTipWidth == 2 && sutPreset.customTipHeight == 2);
+        std::filesystem::remove(sutPath);
+
+        std::cout << "[OK] Importadores clean-room .abr, .kpp y .sut verificados" << std::endl;
+    }
+
+    std::cout << "=== Todas las pruebas del nucleo aprobadas ===" << std::endl;
     return 0;
 }

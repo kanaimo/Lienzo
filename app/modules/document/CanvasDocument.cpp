@@ -467,6 +467,26 @@ void CanvasDocument::setPaperSurface(PaperSurfaceType type, double scale, double
     markAllCompositeDirty();
 }
 
+void CanvasDocument::setPaperCalibration(double scale, double strength, double contrast, double brightness) {
+    const double nextScale = std::clamp(scale, 0.25, 3.0);
+    const double nextStrength = std::clamp(strength, 0.0, 1.0);
+    const double nextContrast = std::clamp(contrast, 0.25, 2.5);
+    const double nextBrightness = std::clamp(brightness, -0.5, 0.5);
+    if (std::abs(m_meta.paperGrainScale - nextScale) < 1e-4 &&
+        std::abs(m_meta.paperGrainStrength - nextStrength) < 1e-4 &&
+        std::abs(m_meta.paperContrast - nextContrast) < 1e-4 &&
+        std::abs(m_meta.paperBrightness - nextBrightness) < 1e-4) {
+        return;
+    }
+    m_meta.paperGrainScale = nextScale;
+    m_meta.paperGrainStrength = nextStrength;
+    m_meta.paperContrast = nextContrast;
+    m_meta.paperBrightness = nextBrightness;
+    m_metadataDirty = true;
+    m_hasUnsavedChanges = true;
+    markAllCompositeDirty();
+}
+
 void CanvasDocument::setFlipbookMode(bool enabled) {
     if (m_flipbookMode == enabled) return;
     m_flipbookMode = enabled;
@@ -812,7 +832,9 @@ bool CanvasDocument::beginStroke(BrushEngine& engine, const NormalizedInputSampl
     engine.setPaperSurface(&m_surfaceSystem,
                            paperSurfaceType(),
                            m_meta.paperGrainScale,
-                           m_meta.paperGrainStrength);
+                           m_meta.paperGrainStrength,
+                           m_meta.paperContrast,
+                           m_meta.paperBrightness);
     m_strokeInProgress = true;
     m_strokeLayerId = layer->node.id;
     m_ruler.beginStroke(firstSample.docX, firstSample.docY, m_rulerPathsScratch);
@@ -830,7 +852,9 @@ bool CanvasDocument::continueStroke(BrushEngine& engine, const NormalizedInputSa
     engine.setPaperSurface(&m_surfaceSystem,
                            paperSurfaceType(),
                            m_meta.paperGrainScale,
-                           m_meta.paperGrainStrength);
+                           m_meta.paperGrainStrength,
+                           m_meta.paperContrast,
+                           m_meta.paperBrightness);
     m_ruler.mapStrokePoint(sample.docX, sample.docY, m_rulerPathsScratch);
     engine.continueStrokeMulti(*layer->surface, sample, m_rulerPathsScratch, &m_composite);
     markLayerTilesForRecomposite(*layer->surface);
@@ -1056,7 +1080,9 @@ void CanvasDocument::blendLayerIntoTile(std::uint8_t* dst,
                     docY,
                     ColorRGBA8{src[off + 0], src[off + 1], src[off + 2], src[off + 3]},
                     visualPaperStrength,
-                    m_meta.paperGrainScale);
+                    m_meta.paperGrainScale,
+                    m_meta.paperContrast,
+                    m_meta.paperBrightness);
                 sr = static_cast<float>(shaded.r);
                 sg = static_cast<float>(shaded.g);
                 sb = static_cast<float>(shaded.b);

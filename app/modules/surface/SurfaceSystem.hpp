@@ -59,6 +59,9 @@ public:
     // Altura normalizada [0..1] en coordenadas de documento.
     float sampleHeight(PaperSurfaceType type, double docX, double docY, double scale = 1.0) const noexcept;
 
+    // Aplica contraste y desplazamiento de neutro/brillo estilo calibración física de papel.
+    static float calibrateHeight(float rawHeight, double contrast, double brightness) noexcept;
+
     // Modula la máscara del pincel según relieve del soporte (las presiones bajas
     // atrapan pigmento en las crestas del papel; presiones altas llenan los valles).
     float modulateMask(PaperSurfaceType type,
@@ -77,13 +80,26 @@ public:
                        bool isWetMedium,
                        float pressure01) const noexcept;
 
+    float modulateMask(PaperSurfaceType type,
+                       double docX,
+                       double docY,
+                       double scale,
+                       float rawMask,
+                       double grainStrength,
+                       double contrast,
+                       double brightness,
+                       bool isWetMedium,
+                       float pressure01) const noexcept;
+
     // Tinte y micro-relieve sutil del papel físico para la capa base de papel.
     ColorRGBA8 applySubtlePaperGrain(PaperSurfaceType type,
                                      int docX,
                                      int docY,
                                      ColorRGBA8 baseColor,
                                      double visualStrength = 0.08,
-                                     double scale = 1.0) const noexcept;
+                                     double scale = 1.0,
+                                     double contrast = 1.0,
+                                     double brightness = 0.0) const noexcept;
 
 private:
     const std::array<float, kTileDim * kTileDim>& bufferFor(PaperSurfaceType type) const noexcept;
