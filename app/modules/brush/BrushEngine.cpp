@@ -753,7 +753,7 @@ MaterialKind BrushEngine::resolveMaterialKind() const noexcept {
     switch (m_preset.family) {
         case BrushFamily::Inking:
         case BrushFamily::Calligraphic:
-            return MaterialKind::Ink;
+            return m_preset.hasPaperGrain ? MaterialKind::Default : MaterialKind::Ink;
         case BrushFamily::TexturedPencil:
             return MaterialKind::Graphite;
         case BrushFamily::Charcoal:
