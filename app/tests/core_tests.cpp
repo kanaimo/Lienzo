@@ -740,6 +740,212 @@ int main() {
         std::cout << "[OK] Importadores clean-room .abr, .kpp y .sut verificados" << std::endl;
     }
 
+    // 13. Pruebas Pincel Dual + importador nativo clean-room .tpl (8BTP)
+    {
+        // 13a. Verificar que el Pincel Dual esculpe/modula la máscara principal de forma determinista
+        auto runDualCoverage = [](bool enabled, DualBrushMode mode) -> double {
+            TiledLayerSurface layer(1, 1);
+            BrushEngine eng;
+            BrushPreset pr{};
+            pr.id = "dual_test";
+            pr.name = "Dual Test";
+            pr.baseSizePx = 36.0;
+            pr.hardness = 0.95;
+            pr.opacity = 1.0;
+            pr.flow = 0.45;
+            pr.spacingRatio = 0.20;
+            pr.tipKind = TipKind::ProceduralCircle;
+            pr.color = ColorRGBA8{20, 30, 40, 255};
+            pr.dualBrushEnabled = enabled;
+            pr.dualBrushMode = mode;
+            pr.dualSizeRatio = 1.25;
+            pr.dualSpacingRatio = 0.70;
+            pr.dualTipKind = TipKind::CustomBitmap;
+            pr.dualTipWidth = 8;
+            pr.dualTipHeight = 8;
+            pr.dualTipAlpha.resize(64);
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    pr.dualTipAlpha[static_cast<std::size_t>(y * 8 + x)] =
+                        (x < 4 && y < 6) ? 0.95f : 0.0f;
+                }
+            }
+            eng.setPreset(pr);
+
+            NormalizedInputSample s{};
+            s.pressure = 1.0;
+            s.docX = 36.0;
+            s.docY = 128.0;
+            s.timestampUs = 0;
+            eng.beginStroke(layer, s);
+            for (int k = 1; k <= 16; ++k) {
+                s.docX = 36.0 + k * 10.0;
+                s.timestampUs = static_cast<std::int64_t>(k) * 8000;
+                eng.continueStroke(layer, s);
+            }
+            eng.endStroke(layer, 1);
+
+            const std::uint8_t* px = layer.tilePixels(0, 0);
+            double sumA = 0.0;
+            if (px) {
+                for (int i = 0; i < kTileSize * kTileSize; ++i) {
+                    sumA += static_cast<double>(px[i * 4 + 3]) / 255.0;
+                }
+            }
+            return sumA;
+        };
+
+        const double covOff = runDualCoverage(false, DualBrushMode::Multiply);
+        const double covMul = runDualCoverage(true, DualBrushMode::Multiply);
+        const double covBurn = runDualCoverage(true, DualBrushMode::LinearBurn);
+        const double covDark = runDualCoverage(true, DualBrushMode::Darken);
+        TEST_CHECK(covOff > 1000.0);
+        TEST_CHECK(covMul > 10.0 && covMul < covOff * 0.85);
+        TEST_CHECK(covBurn > 1.0 && covBurn < covOff * 0.85);
+        TEST_CHECK(covDark > 10.0 && covDark < covOff * 0.90);
+
+        // 13b. .TPL (8BTP) sintético con tpbd (2 puntas), tppa (1 patrón) y tptp (1 PbTl duplicado + 1 cropTool ignorado)
+        auto pushBe16 = [](std::vector<std::uint8_t>& out, std::uint16_t v) {
+            out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        };
+        auto pushBe32 = [](std::vector<std::uint8_t>& out, std::uint32_t v) {
+            out.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+            out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        };
+        auto pushBe64Double = [&](std::vector<std::uint8_t>& out, double val) {
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &val, sizeof(bits));
+            pushBe32(out, static_cast<std::uint32_t>((bits >> 32) & 0xFFFFFFFFULL));
+            pushBe32(out, static_cast<std::uint32_t>(bits & 0xFFFFFFFFULL));
+        };
+        auto pushRaw = [](std::vector<std::uint8_t>& out, const char* s, std::size_t n) {
+            out.insert(out.end(), reinterpret_cast<const std::uint8_t*>(s), reinterpret_cast<const std::uint8_t*>(s) + n);
+        };
+        auto pushUtf16 = [&](std::vector<std::uint8_t>& out, const std::string& s, bool nullTerm = false) {
+            pushBe32(out, static_cast<std::uint32_t>(s.size() + (nullTerm ? 1 : 0)));
+            for (unsigned char c : s) pushBe16(out, c);
+            if (nullTerm) pushBe16(out, 0);
+        };
+        auto pushKey = [&](std::vector<std::uint8_t>& out, const std::string& k) {
+            if (k.size() == 4) {
+                pushBe32(out, 0);
+                pushRaw(out, k.data(), 4);
+            } else {
+                pushBe32(out, static_cast<std::uint32_t>(k.size()));
+                pushRaw(out, k.data(), k.size());
+            }
+        };
+        auto makeSampleTip = [&](const std::string& uuid, std::uint8_t val) {
+            std::vector<std::uint8_t> item;
+            item.push_back(static_cast<std::uint8_t>(uuid.size()));
+            pushRaw(item, uuid.data(), uuid.size());
+            item.resize(item.size() + 10, 0); // 10 bytes metadata (minorVer 1)
+            pushBe32(item, 0); pushBe32(item, 0); pushBe32(item, 4); pushBe32(item, 4); // bounds 4x4
+            pushBe16(item, 8); // depth 8
+            item.push_back(0); // raw uncompressed
+            item.insert(item.end(), 16, val);
+            return item;
+        };
+
+        std::vector<std::uint8_t> tpbd;
+        for (const auto& tip : {makeSampleTip("11111111-1111-1111-1111-111111111111", 220),
+                                makeSampleTip("22222222-2222-2222-2222-222222222222", 160)}) {
+            pushBe32(tpbd, static_cast<std::uint32_t>(tip.size()));
+            tpbd.insert(tpbd.end(), tip.begin(), tip.end());
+            while ((tpbd.size() % 4) != 0) tpbd.push_back(0);
+        }
+
+        std::vector<std::uint8_t> patPayload;
+        pushBe32(patPayload, 1); // version
+        pushBe32(patPayload, 1); // mode = grayscale
+        pushBe16(patPayload, 4); // h
+        pushBe16(patPayload, 4); // w
+        pushUtf16(patPayload, "LienzoPrueba", true);
+        const std::string patUuid = "33333333-3333-3333-3333-333333333333";
+        patPayload.push_back(static_cast<std::uint8_t>(patUuid.size()));
+        pushRaw(patPayload, patUuid.data(), patUuid.size());
+        // Virtual memory array header
+        pushBe32(patPayload, 3); // vma version
+        std::vector<std::uint8_t> chanData;
+        pushBe32(chanData, 8); // depth
+        pushBe32(chanData, 0); pushBe32(chanData, 0); pushBe32(chanData, 4); pushBe32(chanData, 4); // top,left,bottom,right
+        pushBe16(chanData, 8); // depth2
+        chanData.push_back(0); // compr = raw
+        chanData.insert(chanData.end(), 16, 180);
+        const std::uint32_t vmaLen = static_cast<std::uint32_t>(16 + 4 + 4 + chanData.size());
+        pushBe32(patPayload, vmaLen);
+        pushBe32(patPayload, 0); pushBe32(patPayload, 0); pushBe32(patPayload, 4); pushBe32(patPayload, 4);
+        pushBe32(patPayload, 1); // 1 channel
+        pushBe32(patPayload, 1); // written flag
+        pushBe32(patPayload, static_cast<std::uint32_t>(chanData.size()));
+        patPayload.insert(patPayload.end(), chanData.begin(), chanData.end());
+
+        std::vector<std::uint8_t> tppa;
+        pushBe32(tppa, static_cast<std::uint32_t>(patPayload.size()));
+        tppa.insert(tppa.end(), patPayload.begin(), patPayload.end());
+
+        auto appendBrushDesc = [&](std::vector<std::uint8_t>& out, const std::string& name, const std::string& toolClass) {
+            pushUtf16(out, name, false);
+            pushBe32(out, 16); // descriptor version
+            pushUtf16(out, "", false); // root class name
+            pushKey(out, toolClass);
+            if (toolClass == "PbTl") {
+                pushBe32(out, 3); // items: Brsh, dualBrush, useTexture
+                // Brsh
+                pushKey(out, "Brsh"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "sampledBrush");
+                pushBe32(out, 3);
+                pushKey(out, "Dmtr"); pushRaw(out, "UntF#Pxl", 8); pushBe64Double(out, 32.0);
+                pushKey(out, "Spcn"); pushRaw(out, "UntF#Prc", 8); pushBe64Double(out, 12.0);
+                pushKey(out, "sampledData"); pushRaw(out, "TEXT", 4); pushUtf16(out, "11111111-1111-1111-1111-111111111111", true);
+                // dualBrush (incluye useDualBrush, igual que Photoshop real)
+                pushKey(out, "dualBrush"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "dualBrush");
+                pushBe32(out, 3);
+                pushKey(out, "useDualBrush"); pushRaw(out, "bool", 4); out.push_back(1);
+                pushKey(out, "BlnM"); pushRaw(out, "enum", 4); pushKey(out, "BlnM"); pushKey(out, "Lbrn");
+                pushKey(out, "Brsh"); pushRaw(out, "Objc", 4);
+                pushUtf16(out, "", false); pushKey(out, "sampledBrush");
+                pushBe32(out, 2);
+                pushKey(out, "Dmtr"); pushRaw(out, "UntF#Pxl", 8); pushBe64Double(out, 48.0);
+                pushKey(out, "sampledData"); pushRaw(out, "TEXT", 4); pushUtf16(out, "22222222-2222-2222-2222-222222222222", true);
+                // useTexture
+                pushKey(out, "useTexture"); pushRaw(out, "bool", 4); out.push_back(1);
+            } else {
+                pushBe32(out, 0);
+            }
+        };
+
+        std::vector<std::uint8_t> tptp;
+        pushBe32(tptp, 3);
+        appendBrushDesc(tptp, "TizaPrueba", "PbTl");
+        appendBrushDesc(tptp, "TizaPrueba", "PbTl"); // duplicado -> debe deduplicarse
+        appendBrushDesc(tptp, "Recorte", "cropTool"); // herramienta no pincel -> debe ignorarse
+
+        std::vector<std::uint8_t> tplBytes;
+        pushRaw(tplBytes, "8BTP", 4);
+        pushBe32(tplBytes, 3); // version
+        pushBe32(tplBytes, 3); // 3 sections
+        pushRaw(tplBytes, "8BIMtpbd", 8); pushBe32(tplBytes, static_cast<std::uint32_t>(tpbd.size())); tplBytes.insert(tplBytes.end(), tpbd.begin(), tpbd.end());
+        pushRaw(tplBytes, "8BIMtppa", 8); pushBe32(tplBytes, static_cast<std::uint32_t>(tppa.size())); tplBytes.insert(tplBytes.end(), tppa.begin(), tppa.end());
+        pushRaw(tplBytes, "8BIMtptp", 8); pushBe32(tplBytes, static_cast<std::uint32_t>(tptp.size())); tplBytes.insert(tplBytes.end(), tptp.begin(), tptp.end());
+
+        const BrushImportBatch tplBatch = BrushImporter::importTplBytes(tplBytes, "Sintetico");
+        TEST_CHECK(tplBatch.presets.size() == 1);
+        const BrushPreset& tp = tplBatch.presets[0];
+        TEST_CHECK(tp.name == "TizaPrueba");
+        TEST_CHECK(std::abs(tp.baseSizePx - 32.0) < 1e-4);
+        TEST_CHECK(tp.customTipWidth == 4 && tp.customTipHeight == 4);
+        TEST_CHECK(tp.dualBrushEnabled);
+        TEST_CHECK(tp.dualBrushMode == DualBrushMode::LinearBurn);
+        TEST_CHECK(tp.dualTipWidth == 4 && tp.dualTipHeight == 4);
+        TEST_CHECK(std::abs(tp.dualSizeRatio - 1.5) < 1e-4);
+        std::cout << "[OK] Pincel Dual + importador nativo .tpl (8BTP) verificados" << std::endl;
+    }
+
     std::cout << "=== Todas las pruebas del nucleo aprobadas ===" << std::endl;
     return 0;
 }

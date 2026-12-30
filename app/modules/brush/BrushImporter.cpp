@@ -938,17 +938,21 @@ private:
         } else if (type == "enum") {
             (void)readKey();
             (void)readKey();
-        } else if (type == "long" || type == "comp") {
+        } else if (type == "long") {
+            (void)readU32();
+        } else if (type == "comp") {
+            (void)readU32();
             (void)readU32();
         } else if (type == "bool") {
             ++m_pos;
-        } else if (type == "tdta") {
+        } else if (type == "tdta" || type == "alis") {
             const std::uint32_t len = readU32();
             m_pos += std::min<std::size_t>(len, m_n - m_pos);
-        } else if (type == "alis") {
-            const std::uint32_t len = readU32();
-            m_pos += std::min<std::size_t>(len, m_n - m_pos);
-        } else if (type == "ObAr" || type == "prop" || type == "Clss" || type == "type") {
+        } else if (type == "ObAr") {
+            (void)readU32();
+            skipClassId();
+            (void)readU32();
+        } else if (type == "prop" || type == "Clss" || type == "type" || type == "GlbC") {
             skipClassId();
         } else {
             // Tipo desconocido: detener lectura de este subárbol para no desincronizar
@@ -1026,7 +1030,7 @@ PresetCompatibilityReport BrushImporter::importFromFile(const std::string& fileP
     if (ext == ".sut") {
         return importSutFile(filePath, outPreset);
     }
-    if (ext == ".abr" || ext == ".bundle") {
+    if (ext == ".abr" || ext == ".tpl" || ext == ".bundle") {
         BrushImportBatch batch = importBatchFromFile(filePath);
         if (!batch.success || batch.presets.empty()) {
             PresetCompatibilityReport rep{};
@@ -1057,6 +1061,9 @@ BrushImportBatch BrushImporter::importBatchFromFile(const std::string& filePath)
 
     if (ext == ".abr") {
         return importAbrFile(filePath);
+    }
+    if (ext == ".tpl") {
+        return importTplFile(filePath);
     }
     if (ext == ".bundle") {
         return importKritaBundleFile(filePath);
@@ -1328,6 +1335,739 @@ BrushImportBatch BrushImporter::importAbrBytes(const std::vector<std::uint8_t>& 
     batch.success = !batch.presets.empty();
     if (!batch.success) {
         batch.errorMessage = "No se encontraron puntas ni descriptores de pincel legibles en el archivo .abr";
+    }
+    return batch;
+}
+
+// =========================================================================
+// 1b. ADOBE PHOTOSHOP TOOL PRESETS (.TPL / 8BTP)
+// =========================================================================
+namespace {
+
+struct TplPattern {
+    std::string uuid;
+    std::string name;
+    int width = 0;
+    int height = 0;
+    std::vector<float> alpha;
+};
+
+void parseTplPatternBlock(const std::uint8_t* block,
+                          std::size_t blockLen,
+                          std::vector<TplPattern>& outPatterns) {
+    std::size_t pos = 0;
+    while (pos + 4 <= blockLen) {
+        const std::uint32_t patLen = readBe32(block + pos);
+        pos += 4;
+        if (patLen == 0 || pos + patLen > blockLen) break;
+
+        const std::uint8_t* pat = block + pos;
+        const std::size_t paddedLen = (patLen + 3ULL) & ~3ULL;
+        pos += std::min(paddedLen, blockLen - pos);
+
+        if (patLen < 24) continue;
+        const std::uint32_t pver = readBe32(pat);
+        const std::uint32_t cmode = readBe32(pat + 4);
+        const int h = static_cast<int>(readBe16(pat + 8));
+        const int w = static_cast<int>(readBe16(pat + 10));
+        const std::uint32_t nlen = readBe32(pat + 12);
+        if (pver != 1 || w <= 0 || h <= 0 || w > 4096 || h > 4096) continue;
+
+        std::size_t up = 16ULL + static_cast<std::size_t>(nlen) * 2ULL;
+        if (up >= patLen) continue;
+
+        std::string patName;
+        patName.reserve(nlen);
+        for (std::uint32_t i = 0; i < nlen; ++i) {
+            const std::uint16_t ch = readBe16(pat + 16ULL + static_cast<std::size_t>(i) * 2ULL);
+            if (ch == 0) continue;
+            patName.push_back((ch < 128) ? static_cast<char>(ch) : '?');
+        }
+
+        const std::size_t ulen = pat[up];
+        if (up + 1 + ulen > patLen) continue;
+        std::string uid(reinterpret_cast<const char*>(pat + up + 1), ulen);
+
+        std::size_t vmPos = up + 1 + ulen;
+        if (cmode == 2) vmPos += 768ULL + 4ULL; // tabla indexada RGB + reserva
+        if (vmPos + 28 > patLen) continue;
+
+        const std::uint32_t numChannels = readBe32(pat + vmPos + 24);
+        std::size_t cp = vmPos + 28;
+        const std::uint32_t readCh = (cmode == 3) ? std::min<std::uint32_t>(numChannels, 3) : 1;
+
+        std::vector<float> accum;
+        int validChannels = 0;
+        int patW = 0;
+        int patH = 0;
+        for (std::uint32_t ch = 0; ch < readCh && cp + 8 <= patLen; ++ch) {
+            const std::uint32_t written = readBe32(pat + cp);
+            const std::uint32_t chLen = readBe32(pat + cp + 4);
+            cp += 8;
+            if (chLen == 0 || cp + chLen > patLen) break;
+            const std::uint8_t* chData = pat + cp;
+            cp += chLen;
+            if (written == 0 || chLen < 23) continue;
+
+            const std::int32_t ct = readBeI32(chData + 4);
+            const std::int32_t cl = readBeI32(chData + 8);
+            const std::int32_t cb = readBeI32(chData + 12);
+            const std::int32_t cr = readBeI32(chData + 16);
+            const std::uint16_t depth = readBe16(chData + 20);
+            const std::uint8_t compr = chData[22];
+            const int cw = cr - cl;
+            const int chH = cb - ct;
+            if (cw <= 0 || chH <= 0 || cw > 4096 || chH > 4096) continue;
+            if (depth != 8 && depth != 16) continue;
+
+            std::vector<float> chAlpha;
+            int outW = 0, outH = 0;
+            if (decodePackBitsAbrImage(chData + 23, chLen - 23, cw, chH, depth, compr == 1, chAlpha, outW, outH)) {
+                if (validChannels == 0) {
+                    accum = std::move(chAlpha);
+                    patW = outW;
+                    patH = outH;
+                    validChannels = 1;
+                } else if (outW == patW && outH == patH && chAlpha.size() == accum.size()) {
+                    for (std::size_t k = 0; k < accum.size(); ++k) {
+                        accum[k] += chAlpha[k];
+                    }
+                    ++validChannels;
+                }
+            }
+        }
+
+        if (validChannels > 0 && patW > 0 && patH > 0) {
+            if (validChannels > 1) {
+                const float inv = 1.0f / static_cast<float>(validChannels);
+                for (float& v : accum) v = clamp01f(v * inv);
+            }
+            TplPattern tp{};
+            tp.uuid = std::move(uid);
+            tp.name = std::move(patName);
+            tp.width = patW;
+            tp.height = patH;
+            tp.alpha = std::move(accum);
+            outPatterns.push_back(std::move(tp));
+        }
+    }
+}
+
+struct TplParsedTool {
+    std::string name;
+    std::string toolClass;
+    double opacity = 1.0;
+    double flow = 1.0;
+
+    // Punta principal
+    double diameterPx = 24.0;
+    double spacingRatio = 0.12;
+    double hardness = 0.85;
+    double angleDeg = 0.0;
+    double aspectRatio = 1.0;
+    bool flipX = false;
+    std::string sampledUuid;
+    std::string tipName;
+
+    // Dinámicas
+    bool useTipDynamics = false;
+    bool pressureSize = false;
+    double minDiameterRatio = 0.10;
+    double sizeJitter = 0.0;
+    bool pressureOpacity = false;
+    double opacityJitter = 0.0;
+    bool pressureFlow = false;
+    double angleJitter = 0.0;
+    bool tiltDynamics = false;
+    bool useScatter = false;
+    double scatterRatio = 0.0;
+    int scatterCount = 1;
+
+    // Textura embebida
+    bool useTexture = false;
+    bool invertTexture = false;
+    std::string textureUuid;
+    std::string textureName;
+    double textureScale = 1.0;
+    double textureDepth = 1.0;
+    double textureContrast = 1.0;
+    double textureBrightness = 0.0;
+
+    // Pincel Dual
+    bool useDualBrush = false;
+    DualBrushMode dualMode = DualBrushMode::Multiply;
+    double dualDiameterPx = 32.0;
+    double dualHardness = 0.25;
+    double dualSpacingRatio = 0.80;
+    double dualAngleDeg = 0.0;
+    double dualAspectRatio = 1.0;
+    bool dualFlipX = false;
+    bool dualUseScatter = false;
+    double dualScatterRatio = 0.0;
+    int dualCount = 1;
+    std::string dualSampledUuid;
+};
+
+DualBrushMode parsePsDualBlendMode(const std::string& modeTag) noexcept {
+    const std::string lo = toLower(trim(modeTag));
+    if (lo == "linearburn" || lo == "lbrn") return DualBrushMode::LinearBurn;
+    if (lo == "cbrn" || lo == "colorburn") return DualBrushMode::ColorBurn;
+    if (lo == "drkn" || lo == "darken") return DualBrushMode::Darken;
+    if (lo == "subtract" || lo == "sbtr") return DualBrushMode::Subtract;
+    if (lo == "mltp" || lo == "multiply") return DualBrushMode::Multiply;
+    return DualBrushMode::Multiply;
+}
+
+class TplDescReader {
+public:
+    TplDescReader(const std::uint8_t* data, std::size_t size) : m_d(data), m_n(size) {}
+
+    std::vector<TplParsedTool> parseAll() {
+        std::vector<TplParsedTool> out;
+        if (m_n < 8) return out;
+        const std::uint32_t count = readU32();
+        for (std::uint32_t i = 0; i < count && m_pos + 8 <= m_n; ++i) {
+            const std::string presetName = readUtf16();
+            const std::uint32_t ver = readU32();
+            if (ver != 16) break;
+
+            TplParsedTool tool{};
+            tool.name = presetName;
+            parseObject(tool, "");
+            if (!tool.toolClass.empty()) {
+                out.push_back(std::move(tool));
+            }
+        }
+        return out;
+    }
+
+private:
+    std::uint32_t readU32() noexcept {
+        if (m_pos + 4 > m_n) { m_pos = m_n; return 0; }
+        const std::uint32_t v = readBe32(m_d + m_pos);
+        m_pos += 4;
+        return v;
+    }
+
+    std::int32_t readI32() noexcept {
+        return static_cast<std::int32_t>(readU32());
+    }
+
+    double readF64() noexcept {
+        if (m_pos + 8 > m_n) { m_pos = m_n; return 0.0; }
+        const double v = readBeDouble(m_d + m_pos);
+        m_pos += 8;
+        return v;
+    }
+
+    bool readBool() noexcept {
+        if (m_pos >= m_n) return false;
+        return m_d[m_pos++] != 0;
+    }
+
+    std::string readTag4() {
+        if (m_pos + 4 > m_n) { m_pos = m_n; return {}; }
+        std::string s(reinterpret_cast<const char*>(m_d + m_pos), 4);
+        m_pos += 4;
+        return s;
+    }
+
+    std::string readKey() {
+        const std::uint32_t len = readU32();
+        if (len == 0) return readTag4();
+        if (m_pos + len > m_n) { m_pos = m_n; return {}; }
+        std::string s(reinterpret_cast<const char*>(m_d + m_pos), len);
+        m_pos += len;
+        return s;
+    }
+
+    std::string readUtf16() {
+        const std::uint32_t chars = readU32();
+        const std::size_t need = static_cast<std::size_t>(chars) * 2ULL;
+        if (chars == 0 || m_pos + need > m_n) {
+            if (m_pos + need > m_n) m_pos = m_n;
+            return {};
+        }
+        std::string s;
+        s.reserve(chars);
+        for (std::uint32_t i = 0; i < chars; ++i) {
+            const std::uint16_t ch = readBe16(m_d + m_pos);
+            m_pos += 2;
+            if (ch == 0) continue;
+            s.push_back((ch < 128) ? static_cast<char>(ch) : '?');
+        }
+        return s;
+    }
+
+    double readNumVal(const std::string& type) noexcept {
+        if (type == "UntF") {
+            (void)readTag4();
+            return readF64();
+        }
+        if (type == "doub") return readF64();
+        if (type == "long") return static_cast<double>(readI32());
+        return 0.0;
+    }
+
+    void skipClassId() {
+        (void)readUtf16();
+        (void)readKey();
+    }
+
+    void parseObject(TplParsedTool& t, const std::string& scope) {
+        (void)readUtf16();
+        const std::string classId = readKey();
+        if (scope.empty()) {
+            t.toolClass = classId;
+        }
+        const std::uint32_t cnt = readU32();
+        for (std::uint32_t i = 0; i < cnt && m_pos < m_n; ++i) {
+            const std::string key = readKey();
+            const std::string type = readTag4();
+
+            if (type == "Objc" || type == "GlbO") {
+                if (scope.empty() && key == "Brsh") {
+                    parseObject(t, "Brsh");
+                } else if (scope.empty() && key == "dualBrush") {
+                    parseObject(t, "dualBrush");
+                } else if (scope == "dualBrush" && key == "Brsh") {
+                    parseObject(t, "dualBrsh");
+                } else if (scope.empty() && key == "Txtr") {
+                    parseObject(t, "Txtr");
+                } else if (scope.empty() && (key == "szVr" || key == "opVr" || key == "prVr" ||
+                                             key == "angleDynamics" || key == "scatterDynamics")) {
+                    parseObject(t, key);
+                } else if (scope == "dualBrush" && key == "scatterDynamics") {
+                    parseObject(t, "dualScatter");
+                } else {
+                    skipObjectBody();
+                }
+                continue;
+            }
+
+            if (scope.empty()) {
+                if (key == "Opct" && (type == "long" || type == "doub" || type == "UntF")) {
+                    const double v = readNumVal(type);
+                    t.opacity = std::clamp((v > 1.0) ? (v / 100.0) : v, 0.05, 1.0);
+                } else if (key == "flow" && (type == "long" || type == "doub" || type == "UntF")) {
+                    const double v = readNumVal(type);
+                    t.flow = std::clamp((v > 1.0) ? (v / 100.0) : v, 0.05, 1.0);
+                } else if (key == "useTipDynamics" && type == "bool") {
+                    t.useTipDynamics = readBool();
+                } else if (key == "useScatter" && type == "bool") {
+                    t.useScatter = readBool();
+                } else if (key == "useTexture" && type == "bool") {
+                    t.useTexture = readBool();
+                } else if (key == "InvT" && type == "bool") {
+                    t.invertTexture = readBool();
+                } else if (key == "minimumDiameter" && (type == "UntF" || type == "doub")) {
+                    t.minDiameterRatio = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
+                } else if (key == "Cnt " && (type == "doub" || type == "long" || type == "UntF")) {
+                    t.scatterCount = std::clamp(static_cast<int>(std::lround(readNumVal(type))), 1, 8);
+                } else if (key == "scatter" && (type == "UntF" || type == "doub")) {
+                    t.scatterRatio = std::clamp(readNumVal(type) / 100.0, 0.0, 2.0);
+                } else if (key == "textureScale" && (type == "UntF" || type == "doub")) {
+                    t.textureScale = std::clamp(readNumVal(type) / 100.0, 0.25, 4.0);
+                } else if (key == "textureDepth" && (type == "UntF" || type == "doub")) {
+                    t.textureDepth = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
+                } else if (key == "textureContrast" && (type == "long" || type == "doub")) {
+                    t.textureContrast = std::clamp(1.0 + readNumVal(type) / 100.0, 0.25, 2.5);
+                } else if (key == "textureBrightness" && (type == "long" || type == "doub")) {
+                    t.textureBrightness = std::clamp(readNumVal(type) / 200.0, -0.5, 0.5);
+                } else {
+                    skipValue(type);
+                }
+            } else if (scope == "Brsh") {
+                if (key == "Dmtr" && (type == "UntF" || type == "doub")) {
+                    t.diameterPx = std::clamp(readNumVal(type), 1.0, 240.0);
+                } else if (key == "Spcn" && (type == "UntF" || type == "doub")) {
+                    t.spacingRatio = std::clamp(readNumVal(type) / 100.0, 0.02, 1.5);
+                } else if (key == "Hrdn" && (type == "UntF" || type == "doub")) {
+                    t.hardness = std::clamp(readNumVal(type) / 100.0, 0.02, 1.0);
+                } else if (key == "Angl" && (type == "UntF" || type == "doub")) {
+                    t.angleDeg = std::clamp(readNumVal(type), -180.0, 180.0);
+                } else if (key == "Rndn" && (type == "UntF" || type == "doub")) {
+                    t.aspectRatio = std::clamp(readNumVal(type) / 100.0, 0.12, 1.0);
+                } else if (key == "flipX" && type == "bool") {
+                    t.flipX = readBool();
+                } else if (key == "sampledData" && type == "TEXT") {
+                    t.sampledUuid = trim(readUtf16());
+                } else if (key == "Nm  " && type == "TEXT") {
+                    t.tipName = readUtf16();
+                } else {
+                    skipValue(type);
+                }
+            } else if (scope == "Txtr") {
+                if (key == "Idnt" && type == "TEXT") {
+                    t.textureUuid = trim(readUtf16());
+                } else if (key == "Nm  " && type == "TEXT") {
+                    t.textureName = readUtf16();
+                } else {
+                    skipValue(type);
+                }
+            } else if (scope == "szVr" || scope == "opVr" || scope == "prVr" ||
+                       scope == "angleDynamics" || scope == "scatterDynamics" || scope == "dualScatter") {
+                if (key == "bVTy" && type == "long") {
+                    const int ctrl = readI32();
+                    if (ctrl == 2) {
+                        if (scope == "szVr") t.pressureSize = true;
+                        else if (scope == "opVr") t.pressureOpacity = true;
+                        else if (scope == "prVr") t.pressureFlow = true;
+                    } else if (ctrl == 3) {
+                        t.tiltDynamics = true;
+                    }
+                } else if (key == "jitter" && (type == "UntF" || type == "doub")) {
+                    const double j = std::clamp(readNumVal(type) / 100.0, 0.0, 2.0);
+                    if (scope == "szVr") t.sizeJitter = std::clamp(j, 0.0, 1.0);
+                    else if (scope == "opVr") t.opacityJitter = std::clamp(j, 0.0, 1.0);
+                    else if (scope == "angleDynamics") t.angleJitter = std::clamp(j, 0.0, 1.0);
+                    else if (scope == "scatterDynamics") t.scatterRatio = std::max(t.scatterRatio, j);
+                    else if (scope == "dualScatter") t.dualScatterRatio = std::max(t.dualScatterRatio, j);
+                } else {
+                    skipValue(type);
+                }
+            } else if (scope == "dualBrush") {
+                if (key == "useDualBrush" && type == "bool") {
+                    t.useDualBrush = readBool();
+                } else if (key == "useScatter" && type == "bool") {
+                    t.dualUseScatter = readBool();
+                } else if (key == "BlnM" && type == "enum") {
+                    (void)readKey();
+                    const std::string val = readKey();
+                    t.dualMode = parsePsDualBlendMode(val);
+                } else if (key == "Cnt " && (type == "doub" || type == "long")) {
+                    t.dualCount = std::clamp(static_cast<int>(std::lround(readNumVal(type))), 1, 6);
+                } else if (key == "Spcn" && (type == "UntF" || type == "doub")) {
+                    t.dualSpacingRatio = std::clamp(readNumVal(type) / 100.0, 0.08, 2.0);
+                } else {
+                    skipValue(type);
+                }
+            } else if (scope == "dualBrsh") {
+                if (key == "Dmtr" && (type == "UntF" || type == "doub")) {
+                    t.dualDiameterPx = std::clamp(readNumVal(type), 2.0, 480.0);
+                } else if (key == "Spcn" && (type == "UntF" || type == "doub")) {
+                    t.dualSpacingRatio = std::clamp(readNumVal(type) / 100.0, 0.08, 2.0);
+                } else if (key == "Hrdn" && (type == "UntF" || type == "doub")) {
+                    t.dualHardness = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
+                } else if (key == "Angl" && (type == "UntF" || type == "doub")) {
+                    t.dualAngleDeg = std::clamp(readNumVal(type), -180.0, 180.0);
+                } else if (key == "Rndn" && (type == "UntF" || type == "doub")) {
+                    t.dualAspectRatio = std::clamp(readNumVal(type) / 100.0, 0.12, 1.0);
+                } else if (key == "flipX" && type == "bool") {
+                    t.dualFlipX = readBool();
+                } else if (key == "sampledData" && type == "TEXT") {
+                    t.dualSampledUuid = trim(readUtf16());
+                } else {
+                    skipValue(type);
+                }
+            } else {
+                skipValue(type);
+            }
+        }
+    }
+
+    void skipObjectBody() {
+        skipClassId();
+        const std::uint32_t c = readU32();
+        for (std::uint32_t i = 0; i < c && m_pos < m_n; ++i) {
+            (void)readKey();
+            skipValue(readTag4());
+        }
+    }
+
+    void skipValue(const std::string& type) {
+        if (m_pos >= m_n) return;
+        if (type == "Objc" || type == "GlbO") {
+            skipObjectBody();
+        } else if (type == "VlLs") {
+            const std::uint32_t c = readU32();
+            for (std::uint32_t i = 0; i < c && m_pos < m_n; ++i) {
+                skipValue(readTag4());
+            }
+        } else if (type == "doub") {
+            (void)readF64();
+        } else if (type == "UntF") {
+            (void)readTag4();
+            (void)readF64();
+        } else if (type == "TEXT") {
+            (void)readUtf16();
+        } else if (type == "enum") {
+            (void)readKey();
+            (void)readKey();
+        } else if (type == "long") {
+            (void)readU32();
+        } else if (type == "comp") {
+            (void)readU32();
+            (void)readU32();
+        } else if (type == "bool") {
+            ++m_pos;
+        } else if (type == "tdta" || type == "alis") {
+            const std::uint32_t len = readU32();
+            m_pos += std::min<std::size_t>(len, m_n - m_pos);
+        } else if (type == "ObAr") {
+            (void)readU32();
+            skipClassId();
+            (void)readU32();
+        } else if (type == "prop" || type == "Clss" || type == "type" || type == "GlbC") {
+            skipClassId();
+        } else {
+            m_pos = m_n;
+        }
+    }
+
+    const std::uint8_t* m_d = nullptr;
+    std::size_t m_n = 0;
+    std::size_t m_pos = 0;
+};
+
+bool isSupportedTplBrushClass(const std::string& toolClass) noexcept {
+    return (toolClass == "PbTl" ||
+            toolClass == "PcTl" ||
+            toolClass == "ErTl" ||
+            toolClass == "SmTl" ||
+            toolClass == "MixB");
+}
+
+std::string cleanTplToolName(const std::string& raw) {
+    // Convertir "$$$/Presets/.../Key=Visible Name" en "Visible Name"
+    if (raw.rfind("$$$/", 0) == 0) {
+        const auto eq = raw.find('=');
+        if (eq != std::string::npos && eq + 1 < raw.size()) {
+            return trim(raw.substr(eq + 1));
+        }
+    }
+    return trim(raw);
+}
+
+} // namespace
+
+BrushImportBatch BrushImporter::importTplFile(const std::string& filePath) {
+    BrushImportBatch batch{};
+    batch.sourceFormat = "Photoshop Tool Presets (.tpl)";
+    std::vector<std::uint8_t> bytes;
+    if (!readFileBytes(filePath, bytes)) {
+        batch.errorMessage = "No se pudo leer el archivo .tpl";
+        return batch;
+    }
+    return importTplBytes(bytes, std::filesystem::path(filePath).stem().string());
+}
+
+BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& bytes,
+                                               const std::string& fallbackName) {
+    BrushImportBatch batch{};
+    batch.sourceFormat = "Photoshop Tool Presets (.tpl)";
+    if (bytes.size() < 12 || std::memcmp(bytes.data(), "8BTP", 4) != 0) {
+        batch.errorMessage = "El archivo .tpl no tiene una cabecera válida (8BTP)";
+        return batch;
+    }
+
+    const std::uint32_t sectionCount = readBe32(&bytes[8]);
+    std::size_t pos = 12;
+    std::vector<AbrSampleTip> tips;
+    std::vector<TplPattern> patterns;
+    std::vector<TplParsedTool> tools;
+
+    for (std::uint32_t i = 0; i < sectionCount && pos + 12 <= bytes.size(); ++i) {
+        if (std::memcmp(&bytes[pos], "8BIM", 4) != 0) break;
+        const std::string tag(reinterpret_cast<const char*>(&bytes[pos + 4]), 4);
+        const std::uint32_t secLen = readBe32(&bytes[pos + 8]);
+        pos += 12;
+        if (pos + secLen > bytes.size()) break;
+
+        if (tag == "tpbd") {
+            parseAbrSampBlock(&bytes[pos], secLen, 1, tips);
+        } else if (tag == "tppa") {
+            parseTplPatternBlock(&bytes[pos], secLen, patterns);
+        } else if (tag == "tptp") {
+            TplDescReader reader(&bytes[pos], secLen);
+            tools = reader.parseAll();
+        }
+        pos += secLen;
+    }
+
+    std::map<std::string, std::size_t> tipByUuid;
+    for (std::size_t i = 0; i < tips.size(); ++i) {
+        if (!tips[i].uuid.empty()) tipByUuid[toLower(tips[i].uuid)] = i;
+    }
+    std::map<std::string, std::size_t> patByUuid;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (!patterns[i].uuid.empty()) patByUuid[toLower(patterns[i].uuid)] = i;
+    }
+
+    // Priorizar pinceles (PbTl/PcTl) primero y deduplicar por nombre limpio + clase
+    std::vector<std::size_t> order;
+    order.reserve(tools.size());
+    for (std::size_t i = 0; i < tools.size(); ++i) {
+        if (isSupportedTplBrushClass(tools[i].toolClass)) {
+            order.push_back(i);
+        }
+    }
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        const bool aMain = (tools[a].toolClass == "PbTl" || tools[a].toolClass == "PcTl");
+        const bool bMain = (tools[b].toolClass == "PbTl" || tools[b].toolClass == "PcTl");
+        if (aMain != bMain) return aMain;
+        const bool aLocal = (tools[a].name.rfind("$$$/", 0) == 0);
+        const bool bLocal = (tools[b].name.rfind("$$$/", 0) == 0);
+        return !aLocal && bLocal;
+    });
+
+    std::map<std::string, bool> seenKeys;
+    int seq = 0;
+    for (std::size_t idx : order) {
+        const auto& t = tools[idx];
+        std::string visibleName = cleanTplToolName(t.name);
+        if (visibleName.empty()) {
+            visibleName = (fallbackName.empty() ? "TPL" : fallbackName) + " #" + std::to_string(seq + 1);
+        }
+        const std::string dedupKey = toLower(t.toolClass) + "|" + toLower(visibleName);
+        if (seenKeys.count(dedupKey)) continue;
+        seenKeys[dedupKey] = true;
+
+        BrushPreset p{};
+        p.id = "imported_tpl_" + std::to_string(++seq);
+        p.name = visibleName;
+        p.category = "Importados";
+        p.backendType = "NativeRasterV3";
+        p.baseSizePx = std::clamp(t.diameterPx, 1.0, 240.0);
+        p.opacity = t.opacity;
+        p.flow = t.flow;
+        p.spacingRatio = std::clamp(t.spacingRatio, 0.03, 1.5);
+        p.hardness = t.hardness;
+        p.angleDeg = t.angleDeg;
+        p.aspectRatio = t.aspectRatio;
+
+        PresetCompatibilityReport rep{};
+        rep.success = true;
+        rep.presetId = p.id;
+        rep.presetName = p.name;
+        rep.sourceFormat = "Photoshop Tool Preset (.tpl)";
+        rep.backendType = p.backendType;
+        rep.conservedParams = {"baseSizePx", "spacingRatio", "hardness", "opacity", "flow"};
+
+        if (t.toolClass == "ErTl") {
+            p.isEraser = true;
+            p.family = BrushFamily::Inking;
+        } else if (t.toolClass == "SmTl" || t.toolClass == "MixB") {
+            p.family = BrushFamily::SmudgeMix;
+            p.smudgeLength = 0.72;
+            p.colorRate = (t.toolClass == "MixB") ? 0.30 : 0.0;
+            p.wetDilution = 0.30;
+            rep.approximatedParams.push_back("Mixer/Smudge -> SmudgeMix");
+        } else {
+            p.family = (t.useTexture || t.useDualBrush) ? BrushFamily::TexturedPencil : BrushFamily::Inking;
+        }
+
+        // Vincular punta principal desde tpbd
+        if (!t.sampledUuid.empty()) {
+            const auto it = tipByUuid.find(toLower(t.sampledUuid));
+            if (it != tipByUuid.end()) {
+                const auto& tip = tips[it->second];
+                p.tipKind = TipKind::CustomBitmap;
+                p.customTipWidth = tip.width;
+                p.customTipHeight = tip.height;
+                p.customTipAlpha = tip.alpha;
+                rep.conservedParams.push_back("primaryTip (" + std::to_string(tip.width) + "x" + std::to_string(tip.height) + ")");
+            } else {
+                p.tipKind = (p.aspectRatio < 0.96) ? TipKind::ProceduralEllipse : TipKind::ProceduralCircle;
+                rep.approximatedParams.push_back("UUID de punta principal no encontrado en tpbd");
+            }
+        } else {
+            p.tipKind = (p.aspectRatio < 0.96) ? TipKind::ProceduralEllipse : TipKind::ProceduralCircle;
+        }
+
+        // Dinámicas
+        if (t.pressureSize) {
+            p.pressureToSize.enabled = true;
+            p.pressureToSize.minOut = std::clamp(t.minDiameterRatio, 0.08, 0.85);
+            rep.conservedParams.push_back("pressureToSize");
+        }
+        if (t.pressureOpacity) {
+            p.pressureToOpacity.enabled = true;
+            p.pressureToOpacity.minOut = 0.12;
+            rep.conservedParams.push_back("pressureToOpacity");
+        }
+        if (t.pressureFlow) {
+            p.pressureToFlow.enabled = true;
+            p.pressureToFlow.minOut = 0.15;
+            rep.conservedParams.push_back("pressureToFlow");
+        }
+        if (t.tiltDynamics) {
+            p.tiltToAspect = 0.50;
+            p.tiltToAngle = 0.70;
+            rep.conservedParams.push_back("tiltDynamics");
+        }
+        p.sizeJitter = t.sizeJitter;
+        p.opacityJitter = t.opacityJitter;
+        p.rotationJitter = t.angleJitter;
+        if (t.useScatter) {
+            p.scatterRatio = std::clamp(t.scatterRatio, 0.0, 2.0);
+            if (p.scatterRatio > 0.01) rep.conservedParams.push_back("scatter");
+        }
+
+        // Textura embebida desde tppa -> grano propio del material (convive con el lienzo global)
+        if (t.useTexture) {
+            p.hasPaperGrain = true;
+            p.canvasAbsorption = 1.0;
+            p.tipGrainScale = t.textureScale;
+            p.tipGrainContrast = t.textureContrast;
+            p.tipGrainStrength = std::clamp(t.textureDepth * 0.75, 0.25, 0.95);
+            if (!t.textureUuid.empty()) {
+                const auto pit = patByUuid.find(toLower(t.textureUuid));
+                if (pit != patByUuid.end()) {
+                    const auto& pat = patterns[pit->second];
+                    p.customGrainWidth = pat.width;
+                    p.customGrainHeight = pat.height;
+                    p.customGrainAlpha = pat.alpha;
+                    if (t.invertTexture) {
+                        for (float& v : p.customGrainAlpha) v = 1.0f - v;
+                    }
+                    rep.conservedParams.push_back("texturePattern (" + pat.name + ")");
+                }
+            }
+        } else {
+            p.hasPaperGrain = (p.tipKind == TipKind::CustomBitmap);
+            p.canvasAbsorption = (t.toolClass == "PbTl" || t.toolClass == "PcTl") ? 0.90 : 0.0;
+        }
+
+        // Pincel Dual (segunda punta desde tpbd o procedural)
+        if (t.useDualBrush) {
+            p.dualBrushEnabled = true;
+            p.dualBrushMode = t.dualMode;
+            p.dualSizeRatio = std::clamp(t.dualDiameterPx / std::max(1.0, p.baseSizePx), 0.20, 5.0);
+            p.dualHardness = t.dualHardness;
+            p.dualSpacingRatio = std::clamp(t.dualSpacingRatio, 0.08, 2.0);
+            p.dualAngleDeg = t.dualAngleDeg;
+            p.dualAspectRatio = t.dualAspectRatio;
+            p.dualFlipX = t.dualFlipX;
+            p.dualScatterRatio = t.dualUseScatter ? t.dualScatterRatio : 0.0;
+            p.dualCount = t.dualCount;
+
+            if (!t.dualSampledUuid.empty()) {
+                const auto dit = tipByUuid.find(toLower(t.dualSampledUuid));
+                if (dit != tipByUuid.end()) {
+                    const auto& dtip = tips[dit->second];
+                    p.dualTipKind = TipKind::CustomBitmap;
+                    p.dualTipWidth = dtip.width;
+                    p.dualTipHeight = dtip.height;
+                    p.dualTipAlpha = dtip.alpha;
+                    rep.conservedParams.push_back("dualBrushTip (" + std::to_string(dtip.width) + "x" + std::to_string(dtip.height) + ")");
+                } else {
+                    p.dualTipKind = TipKind::ProceduralCircle;
+                }
+            } else {
+                p.dualTipKind = TipKind::ProceduralCircle;
+                rep.conservedParams.push_back("dualBrush (Procedural)");
+            }
+        }
+
+        p.approximatedParams = rep.approximatedParams;
+        batch.presets.push_back(std::move(p));
+        batch.reports.push_back(std::move(rep));
+    }
+
+    batch.success = !batch.presets.empty();
+    if (!batch.success) {
+        batch.errorMessage = "No se encontraron pinceles de pintura legibles en el archivo .tpl";
     }
     return batch;
 }

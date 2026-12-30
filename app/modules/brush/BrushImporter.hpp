@@ -17,7 +17,7 @@ struct BrushImportBatch {
 };
 
 // Importador multi-formato clean-room en C++20 puro (0 código GPL):
-// - Adobe Photoshop (.abr v1/v2 y v6+ 8BIM samp/desc/patt)
+// - Adobe Photoshop (.abr v1/v2 y v6+ 8BIM samp/desc/patt, y .tpl 8BTP)
 // - Krita (.kpp PNG+XML y .bundle ZIP)
 // - Clip Studio Paint (.sut SQLite Node/Variant/MaterialFile)
 // - MyPaint (.myb JSON con curvas multipunto) y GIMP (.gbr)
@@ -29,6 +29,10 @@ public:
     static BrushImportBatch importAbrBytes(const std::vector<std::uint8_t>& bytes,
                                            const std::string& fallbackName);
     static BrushImportBatch importAbrFile(const std::string& filePath);
+
+    static BrushImportBatch importTplBytes(const std::vector<std::uint8_t>& bytes,
+                                           const std::string& fallbackName);
+    static BrushImportBatch importTplFile(const std::string& filePath);
 
     static PresetCompatibilityReport importKppBytes(const std::vector<std::uint8_t>& pngBytes,
                                                       const std::string& fallbackName,

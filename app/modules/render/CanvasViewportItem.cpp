@@ -206,6 +206,23 @@ QJsonObject presetToJson(const BrushPreset& p) {
         o.insert(QStringLiteral("customTipHeight"), p.customTipHeight);
         o.insert(QStringLiteral("customTipAlpha"), QString::fromLatin1(encodeAlphaToBase64(p.customTipAlpha)));
     }
+    o.insert(QStringLiteral("dualBrushEnabled"), p.dualBrushEnabled);
+    o.insert(QStringLiteral("dualBrushMode"), static_cast<int>(p.dualBrushMode));
+    o.insert(QStringLiteral("dualTipKind"), static_cast<int>(p.dualTipKind));
+    o.insert(QStringLiteral("dualSizeRatio"), p.dualSizeRatio);
+    o.insert(QStringLiteral("dualHardness"), p.dualHardness);
+    o.insert(QStringLiteral("dualSpacingRatio"), p.dualSpacingRatio);
+    o.insert(QStringLiteral("dualScatterRatio"), p.dualScatterRatio);
+    o.insert(QStringLiteral("dualAngleDeg"), p.dualAngleDeg);
+    o.insert(QStringLiteral("dualAspectRatio"), p.dualAspectRatio);
+    o.insert(QStringLiteral("dualFlipX"), p.dualFlipX);
+    o.insert(QStringLiteral("dualCount"), p.dualCount);
+    if (p.dualTipWidth > 0 && p.dualTipHeight > 0 &&
+        p.dualTipAlpha.size() == static_cast<std::size_t>(p.dualTipWidth * p.dualTipHeight)) {
+        o.insert(QStringLiteral("dualTipWidth"), p.dualTipWidth);
+        o.insert(QStringLiteral("dualTipHeight"), p.dualTipHeight);
+        o.insert(QStringLiteral("dualTipAlpha"), QString::fromLatin1(encodeAlphaToBase64(p.dualTipAlpha)));
+    }
     o.insert(QStringLiteral("hasPaperGrain"), p.hasPaperGrain);
     o.insert(QStringLiteral("canvasAbsorption"), p.canvasAbsorption);
     o.insert(QStringLiteral("grainScale"), p.grainScale);
@@ -262,6 +279,28 @@ BrushPreset presetFromJson(const QJsonObject& o) {
         if (p.customTipAlpha.empty()) {
             p.customTipWidth = 0;
             p.customTipHeight = 0;
+        }
+    }
+    p.dualBrushEnabled = o.value(QStringLiteral("dualBrushEnabled")).toBool(false);
+    p.dualBrushMode = static_cast<DualBrushMode>(std::clamp(o.value(QStringLiteral("dualBrushMode")).toInt(0), 0, 5));
+    p.dualTipKind = static_cast<TipKind>(std::clamp(o.value(QStringLiteral("dualTipKind")).toInt(0), 0, 6));
+    p.dualSizeRatio = std::clamp(o.value(QStringLiteral("dualSizeRatio")).toDouble(1.0), 0.2, 5.0);
+    p.dualHardness = std::clamp(o.value(QStringLiteral("dualHardness")).toDouble(0.25), 0.0, 1.0);
+    p.dualSpacingRatio = std::clamp(o.value(QStringLiteral("dualSpacingRatio")).toDouble(0.80), 0.08, 2.0);
+    p.dualScatterRatio = std::clamp(o.value(QStringLiteral("dualScatterRatio")).toDouble(0.0), 0.0, 2.0);
+    p.dualAngleDeg = std::clamp(o.value(QStringLiteral("dualAngleDeg")).toDouble(0.0), -180.0, 180.0);
+    p.dualAspectRatio = std::clamp(o.value(QStringLiteral("dualAspectRatio")).toDouble(1.0), 0.12, 1.0);
+    p.dualFlipX = o.value(QStringLiteral("dualFlipX")).toBool(false);
+    p.dualCount = std::clamp(o.value(QStringLiteral("dualCount")).toInt(1), 1, 6);
+    p.dualTipWidth = o.value(QStringLiteral("dualTipWidth")).toInt(0);
+    p.dualTipHeight = o.value(QStringLiteral("dualTipHeight")).toInt(0);
+    if (p.dualTipWidth > 0 && p.dualTipHeight > 0 && p.dualTipWidth <= 512 && p.dualTipHeight <= 512) {
+        decodeAlphaFromBase64(o.value(QStringLiteral("dualTipAlpha")).toString(),
+                              p.dualTipWidth * p.dualTipHeight,
+                              p.dualTipAlpha);
+        if (p.dualTipAlpha.empty()) {
+            p.dualTipWidth = 0;
+            p.dualTipHeight = 0;
         }
     }
     p.hasPaperGrain = o.value(QStringLiteral("hasPaperGrain")).toBool(false);
@@ -1216,6 +1255,19 @@ QVariantMap CanvasViewportItem::activeBrushDetails() const {
     m.insert(QStringLiteral("hasCustomTip"), p.customTipWidth > 0 && p.customTipHeight > 0);
     m.insert(QStringLiteral("hasCustomGrain"), p.customGrainWidth > 0 && p.customGrainHeight > 0);
 
+    m.insert(QStringLiteral("dualBrushEnabled"), p.dualBrushEnabled);
+    m.insert(QStringLiteral("dualBrushMode"), static_cast<int>(p.dualBrushMode));
+    m.insert(QStringLiteral("dualTipKind"), QString::fromLatin1(toString(p.dualTipKind)));
+    m.insert(QStringLiteral("hasDualTip"), p.dualTipWidth > 0 && p.dualTipHeight > 0);
+    m.insert(QStringLiteral("dualSizeRatio"), p.dualSizeRatio);
+    m.insert(QStringLiteral("dualHardness"), p.dualHardness);
+    m.insert(QStringLiteral("dualSpacingRatio"), p.dualSpacingRatio);
+    m.insert(QStringLiteral("dualScatterRatio"), p.dualScatterRatio);
+    m.insert(QStringLiteral("dualAngleDeg"), p.dualAngleDeg);
+    m.insert(QStringLiteral("dualAspectRatio"), p.dualAspectRatio);
+    m.insert(QStringLiteral("dualFlipX"), p.dualFlipX);
+    m.insert(QStringLiteral("dualCount"), p.dualCount);
+
     m.insert(QStringLiteral("baseSizePx"), m_activeBrushSizePx);
     m.insert(QStringLiteral("opacity"), m_activeOpacity);
     m.insert(QStringLiteral("flow"), m_activeFlow);
@@ -1325,6 +1377,26 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
         p.colorRate = std::clamp(value.toDouble(), 0.0, 1.0);
     } else if (key == QStringLiteral("wetDilution")) {
         p.wetDilution = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("dualBrushEnabled")) {
+        p.dualBrushEnabled = value.toBool();
+    } else if (key == QStringLiteral("dualBrushMode")) {
+        p.dualBrushMode = static_cast<DualBrushMode>(std::clamp(value.toInt(), 0, 5));
+    } else if (key == QStringLiteral("dualSizeRatio")) {
+        p.dualSizeRatio = std::clamp(value.toDouble(), 0.2, 5.0);
+    } else if (key == QStringLiteral("dualHardness")) {
+        p.dualHardness = std::clamp(value.toDouble(), 0.0, 1.0);
+    } else if (key == QStringLiteral("dualSpacingRatio")) {
+        p.dualSpacingRatio = std::clamp(value.toDouble(), 0.08, 2.0);
+    } else if (key == QStringLiteral("dualScatterRatio")) {
+        p.dualScatterRatio = std::clamp(value.toDouble(), 0.0, 2.0);
+    } else if (key == QStringLiteral("dualAngleDeg")) {
+        p.dualAngleDeg = std::clamp(value.toDouble(), -180.0, 180.0);
+    } else if (key == QStringLiteral("dualAspectRatio")) {
+        p.dualAspectRatio = std::clamp(value.toDouble(), 0.12, 1.0);
+    } else if (key == QStringLiteral("dualFlipX")) {
+        p.dualFlipX = value.toBool();
+    } else if (key == QStringLiteral("dualCount")) {
+        p.dualCount = std::clamp(value.toInt(), 1, 6);
     }
 
     applyCurrentPreset();
@@ -1394,6 +1466,7 @@ QVariantList CanvasViewportItem::pendingImportBatch() const {
         m.insert(QStringLiteral("sizePx"), std::round(p.baseSizePx));
         m.insert(QStringLiteral("hasCustomTip"), p.customTipWidth > 0 && p.customTipHeight > 0);
         m.insert(QStringLiteral("hasCustomGrain"), p.customGrainWidth > 0 && p.customGrainHeight > 0);
+        m.insert(QStringLiteral("dualBrushEnabled"), p.dualBrushEnabled);
         m.insert(QStringLiteral("sourceFormat"), QString::fromStdString(m_pendingImportBatch.sourceFormat));
         out.push_back(m);
     }

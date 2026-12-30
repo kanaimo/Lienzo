@@ -355,7 +355,7 @@ ApplicationWindow {
             { kind: "Acción", title: "Guardar proyecto .canvas", actionId: "save_doc" },
             { kind: "Acción", title: "Exportar PNG / JPEG / OpenRaster (.ora)", actionId: "export_art" },
             { kind: "Acción", title: "Importar PNG/JPG como hoja", actionId: "import_layer" },
-            { kind: "Pincel", title: "Importar pincel (.abr / .kpp / .sut / .myb / .gbr)", actionId: "import_brush" },
+            { kind: "Pincel", title: "Importar pincel (.abr / .tpl / .kpp / .sut / .myb / .gbr)", actionId: "import_brush" },
             { kind: "Pincel", title: "Abrir Estudio Avanzado de Pinceles", actionId: "brush_studio" },
             { kind: "Pincel", title: "Ver compatibilidad del pincel activo", actionId: "brush_report" },
             { kind: "Flipbook", title: "Alternar modo Flipbook (hojas de bloc)", actionId: "toggle_flipbook" },
@@ -1661,22 +1661,6 @@ ApplicationWindow {
 
                                                 RowLayout {
                                                     width: parent.width - 24
-                                                    Text { text: "Opacidad"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
-                                                    Item { Layout.fillWidth: true }
-                                                    Text { text: Math.round(canvas.brushOpacity * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
-                                                }
-                                                M3Slider { width: parent.width - 24; from: 0.05; to: 1.0; value: canvas.brushOpacity; onMoved: canvas.setBrushOpacity(value) }
-
-                                                RowLayout {
-                                                    width: parent.width - 24
-                                                    Text { text: "Flujo"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
-                                                    Item { Layout.fillWidth: true }
-                                                    Text { text: Math.round(canvas.brushFlow * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
-                                                }
-                                                M3Slider { width: parent.width - 24; from: 0.05; to: 1.0; value: canvas.brushFlow; onMoved: canvas.setBrushFlow(value) }
-
-                                                RowLayout {
-                                                    width: parent.width - 24
                                                     Text { text: "Dureza"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
                                                     Item { Layout.fillWidth: true }
                                                     Text { text: Math.round(canvas.brushHardness * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
@@ -2812,13 +2796,14 @@ ApplicationWindow {
                 }
             }
 
-            // Selector de 4 secciones M3
+            // Selector de 5 secciones M3
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 5
                 Repeater {
                     model: [
                         { idx: 0, label: "Punta" },
+                        { idx: 4, label: "Dual" },
                         { idx: 1, label: "Textura" },
                         { idx: 2, label: "Dinámicas" },
                         { idx: 3, label: "Mezcla" }
@@ -3082,13 +3067,144 @@ ApplicationWindow {
                         }
                         M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.wetDilution || 0.0; onMoved: canvas.updateActiveBrushParam("wetDilution", value) }
                     }
+
+                    // SECCIÓN 4: PINCEL DUAL (SEGUNDA PUNTA MÓVIL)
+                    Column {
+                        visible: root.brushStudioTab === 4
+                        width: parent.width
+                        spacing: 10
+
+                        Rectangle {
+                            width: parent.width
+                            height: dualInfoText.implicitHeight + 16
+                            radius: 10
+                            color: m3.surfaceContainer
+                            border.color: m3.outlineVariant
+                            Text {
+                                id: dualInfoText
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                text: Boolean(canvas.activeBrushDetails.hasDualTip)
+                                    ? "Pincel Dual activo con punta secundaria bitmap importada. Esculpe el borde de cada trazo de forma independiente al lienzo global."
+                                    : "Pincel Dual: una segunda punta móvil esculpe o perfora la máscara principal. Es independiente del grano físico del papel global."
+                                color: m3.onSurfaceVariant
+                                font.pixelSize: root.uiFontXs
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            Text { text: "Pincel dual activo"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                            M3Switch {
+                                checked: Boolean(canvas.activeBrushDetails.dualBrushEnabled)
+                                onToggled: canvas.updateActiveBrushParam("dualBrushEnabled", checked)
+                            }
+                        }
+
+                        Column {
+                            width: parent.width
+                            spacing: 6
+                            enabled: Boolean(canvas.activeBrushDetails.dualBrushEnabled)
+                            opacity: enabled ? 1.0 : 0.45
+
+                            Text { text: "Modo de combinación"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                            Flow {
+                                width: parent.width
+                                spacing: 6
+                                Repeater {
+                                    model: [
+                                        { mode: 0, label: "Multiplicar" },
+                                        { mode: 1, label: "Subexp. lin." },
+                                        { mode: 2, label: "Subexp. col." },
+                                        { mode: 3, label: "Oscurecer" },
+                                        { mode: 4, label: "Restar" },
+                                        { mode: 5, label: "Máscara" }
+                                    ]
+                                    delegate: M3Button {
+                                        implicitHeight: 30
+                                        radiusPx: 15
+                                        text: modelData.label
+                                        active: (canvas.activeBrushDetails.dualBrushMode || 0) === modelData.mode
+                                        variant: active ? "filled" : "tonal"
+                                        onClicked: canvas.updateActiveBrushParam("dualBrushMode", modelData.mode)
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Escala dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round((canvas.activeBrushDetails.dualSizeRatio !== undefined ? canvas.activeBrushDetails.dualSizeRatio : 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 0.20; to: 5.0; stepSize: 0.05; value: canvas.activeBrushDetails.dualSizeRatio !== undefined ? canvas.activeBrushDetails.dualSizeRatio : 1.0; onMoved: canvas.updateActiveBrushParam("dualSizeRatio", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Espaciado dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round((canvas.activeBrushDetails.dualSpacingRatio !== undefined ? canvas.activeBrushDetails.dualSpacingRatio : 0.80) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 0.08; to: 2.0; stepSize: 0.02; value: canvas.activeBrushDetails.dualSpacingRatio !== undefined ? canvas.activeBrushDetails.dualSpacingRatio : 0.80; onMoved: canvas.updateActiveBrushParam("dualSpacingRatio", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Dureza dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round((canvas.activeBrushDetails.dualHardness !== undefined ? canvas.activeBrushDetails.dualHardness : 0.25) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 0.0; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.dualHardness !== undefined ? canvas.activeBrushDetails.dualHardness : 0.25; onMoved: canvas.updateActiveBrushParam("dualHardness", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Dispersión dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round((canvas.activeBrushDetails.dualScatterRatio || 0.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 0.0; to: 2.0; stepSize: 0.02; value: canvas.activeBrushDetails.dualScatterRatio || 0.0; onMoved: canvas.updateActiveBrushParam("dualScatterRatio", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Ángulo dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round(canvas.activeBrushDetails.dualAngleDeg || 0) + "°"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: -180; to: 180; stepSize: 1; value: canvas.activeBrushDetails.dualAngleDeg || 0; onMoved: canvas.updateActiveBrushParam("dualAngleDeg", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Proporción dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: Math.round((canvas.activeBrushDetails.dualAspectRatio !== undefined ? canvas.activeBrushDetails.dualAspectRatio : 1.0) * 100) + "%"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 0.12; to: 1.0; stepSize: 0.02; value: canvas.activeBrushDetails.dualAspectRatio !== undefined ? canvas.activeBrushDetails.dualAspectRatio : 1.0; onMoved: canvas.updateActiveBrushParam("dualAspectRatio", value) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Conteo dual"; color: m3.onSurfaceVariant; font.pixelSize: root.uiFontXs }
+                                Item { Layout.fillWidth: true }
+                                Text { text: (canvas.activeBrushDetails.dualCount !== undefined ? canvas.activeBrushDetails.dualCount : 1) + "×"; color: m3.onSurface; font.pixelSize: root.uiFontXs; font.weight: Font.DemiBold }
+                            }
+                            M3Slider { width: parent.width; from: 1; to: 6; stepSize: 1; value: canvas.activeBrushDetails.dualCount !== undefined ? canvas.activeBrushDetails.dualCount : 1; onMoved: canvas.updateActiveBrushParam("dualCount", Math.round(value)) }
+
+                            RowLayout {
+                                width: parent.width
+                                Text { text: "Voltear punta dual horizontal"; color: m3.onSurface; font.pixelSize: root.uiFontSm; Layout.fillWidth: true }
+                                M3Switch {
+                                    checked: Boolean(canvas.activeBrushDetails.dualFlipX)
+                                    onToggled: canvas.updateActiveBrushParam("dualFlipX", checked)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
     // =========================================================================
-    // SELECTOR DE PAQUETE DE PINCELES (.ABR / .BUNDLE)
+    // SELECTOR DE PAQUETE DE PINCELES (.ABR / .TPL / .BUNDLE)
     // =========================================================================
     Popup {
         id: brushPackPopup
@@ -3156,7 +3272,7 @@ ApplicationWindow {
                             }
                             Text {
                                 width: parent.width
-                                text: modelData.sourceFormat + " · " + modelData.sizePx + " px" + (modelData.hasCustomTip ? " · Punta bitmap" : "") + (modelData.hasCustomGrain ? " · Textura" : "")
+                                text: modelData.sourceFormat + " · " + modelData.sizePx + " px" + (modelData.hasCustomTip ? " · Punta bitmap" : "") + (modelData.dualBrushEnabled ? " · Dual" : "") + (modelData.hasCustomGrain ? " · Textura" : "")
                                 color: m3.onSurfaceVariant
                                 font.pixelSize: root.uiFontXs
                                 elide: Text.ElideRight

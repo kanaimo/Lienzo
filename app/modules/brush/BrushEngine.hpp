@@ -81,6 +81,16 @@ private:
         float pressure01 = 0.75f;
     };
 
+    struct DualStamp {
+        double cx = 0.0;
+        double cy = 0.0;
+        float rxInv = 1.0f;
+        float ryInv = 1.0f;
+        float cosA = 1.0f;
+        float sinA = 0.0f;
+        bool flipX = false;
+    };
+
     struct StrokePathState {
         double lastX = 0.0;
         double lastY = 0.0;
@@ -88,6 +98,9 @@ private:
         double smoothDirY = 0.0;
         double lastDirAngleRad = 0.0;
         double distanceCarryPx = 0.0;
+        double dualDistanceCarryPx = 0.0;
+        bool hasDualAnchor = false;
+        std::vector<DualStamp> dualStamps;
         bool hasSmudgeColor = false;
         float smudgeR = 0.0f;
         float smudgeG = 0.0f;
@@ -105,6 +118,10 @@ private:
     void bakeTipBitmaps();
     void rebuildRadialLut(float hardness);
     EvalDabParams evaluateSample(const NormalizedInputSample& sample, double dirAngleRad);
+    void spawnDualStamp(StrokePathState& pathState, double cx, double cy, double primaryDiameterPx);
+    float sampleDualTipLocal(float u, float v) const noexcept;
+    float sampleDualMaskAtDoc(const StrokePathState& pathState, double docX, double docY) const noexcept;
+    static float combineDualMask(float primaryMask, float dualMask, DualBrushMode mode) noexcept;
 
     void stampDab(TiledLayerSurface& surface,
                   StrokePathState& pathState,
@@ -113,6 +130,7 @@ private:
                   const EvalDabParams& params,
                   const TiledLayerSurface* backdropSurface);
     void stampColorDabIndirect(TiledLayerSurface& surface,
+                               const StrokePathState& pathState,
                                double cx,
                                double cy,
                                const EvalDabParams& params);

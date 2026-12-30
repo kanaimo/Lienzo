@@ -678,6 +678,126 @@ float BrushEngine::sampleGrainAtDoc(double docX,
     return mask;
 }
 
+void BrushEngine::spawnDualStamp(StrokePathState& pathState,
+                                 double cx,
+                                 double cy,
+                                 double primaryDiameterPx) {
+    if (!m_preset.dualBrushEnabled) return;
+    const double dualRatio = std::clamp(m_preset.dualSizeRatio, 0.15, 6.0);
+    const double dualDiam = std::max(2.0, primaryDiameterPx * dualRatio);
+    const double dualRadius = dualDiam * 0.5;
+    const double dualAspect = std::clamp(m_preset.dualAspectRatio, 0.12, 1.0);
+    const double baseAngleRad = m_preset.dualAngleDeg * kPi / 180.0;
+    const int count = std::clamp(m_preset.dualCount, 1, 6);
+    const double maxScatter = dualDiam * std::clamp(m_preset.dualScatterRatio, 0.0, 2.0);
+
+    for (int i = 0; i < count; ++i) {
+        DualStamp ds{};
+        const double ox = (maxScatter > 0.001) ? ((nextUnitRand() * 2.0 - 1.0) * maxScatter) : 0.0;
+        const double oy = (maxScatter > 0.001) ? ((nextUnitRand() * 2.0 - 1.0) * maxScatter) : 0.0;
+        ds.cx = cx + ox;
+        ds.cy = cy + oy;
+        ds.rxInv = 1.0f / static_cast<float>(dualRadius);
+        ds.ryInv = 1.0f / static_cast<float>(std::max(0.5, dualRadius * dualAspect));
+        const double angle = baseAngleRad + ((m_preset.dualScatterRatio > 0.01) ? (nextUnitRand() * 2.0 - 1.0) * 0.35 : 0.0);
+        ds.cosA = static_cast<float>(std::cos(-angle));
+        ds.sinA = static_cast<float>(std::sin(-angle));
+        ds.flipX = m_preset.dualFlipX;
+
+        if (pathState.dualStamps.size() >= 8) {
+            pathState.dualStamps.erase(pathState.dualStamps.begin());
+        }
+        pathState.dualStamps.push_back(ds);
+    }
+    pathState.hasDualAnchor = true;
+}
+
+float BrushEngine::sampleDualTipLocal(float u, float v) const noexcept {
+    if (m_preset.dualTipKind == TipKind::CustomBitmap &&
+        m_preset.dualTipWidth > 0 &&
+        m_preset.dualTipHeight > 0 &&
+        m_preset.dualTipAlpha.size() >=
+            static_cast<std::size_t>(m_preset.dualTipWidth * m_preset.dualTipHeight)) {
+        const int cw = m_preset.dualTipWidth;
+        const int ch = m_preset.dualTipHeight;
+        const float fx = clamp01((u + 1.0f) * 0.5f) * static_cast<float>(cw - 1);
+        const float fy = clamp01((v + 1.0f) * 0.5f) * static_cast<float>(ch - 1);
+        const int x0 = static_cast<int>(fx);
+        const int y0 = static_cast<int>(fy);
+        const int x1 = std::min(cw - 1, x0 + 1);
+        const int y1 = std::min(ch - 1, y0 + 1);
+        const float tx = fx - static_cast<float>(x0);
+        const float ty = fy - static_cast<float>(y0);
+        const float v00 = m_preset.dualTipAlpha[static_cast<std::size_t>(y0 * cw + x0)];
+        const float v10 = m_preset.dualTipAlpha[static_cast<std::size_t>(y0 * cw + x1)];
+        const float v01 = m_preset.dualTipAlpha[static_cast<std::size_t>(y1 * cw + x0)];
+        const float v11 = m_preset.dualTipAlpha[static_cast<std::size_t>(y1 * cw + x1)];
+        const float a = v00 + (v10 - v00) * tx;
+        const float b = v01 + (v11 - v01) * tx;
+        return clamp01(a + (b - a) * ty);
+    }
+
+    if (m_preset.dualTipKind == TipKind::ProceduralCircle ||
+        m_preset.dualTipKind == TipKind::ProceduralEllipse) {
+        const float rSq = u * u + v * v;
+        if (rSq >= 1.0f) return 0.0f;
+        const float r = std::sqrt(rSq);
+        const float h = clamp01(static_cast<float>(m_preset.dualHardness));
+        if (r <= h) return 1.0f;
+        const float t = (1.0f - r) / std::max(1e-4f, 1.0f - h);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
+    return sampleBitmapTip(m_preset.dualTipKind, u, v);
+}
+
+float BrushEngine::sampleDualMaskAtDoc(const StrokePathState& pathState,
+                                       double docX,
+                                       double docY) const noexcept {
+    if (!m_preset.dualBrushEnabled || pathState.dualStamps.empty()) {
+        return 1.0f;
+    }
+    float combined = 0.0f;
+    for (const auto& ds : pathState.dualStamps) {
+        const float px = static_cast<float>(docX - ds.cx);
+        const float py = static_cast<float>(docY - ds.cy);
+        float u = (px * ds.cosA - py * ds.sinA) * ds.rxInv;
+        const float v = (px * ds.sinA + py * ds.cosA) * ds.ryInv;
+        if (ds.flipX) u = -u;
+        if (std::abs(u) > 1.0f || std::abs(v) > 1.0f) continue;
+        if (m_preset.dualTipKind != TipKind::CustomBitmap && (u * u + v * v) >= 1.0f) continue;
+        const float s = sampleDualTipLocal(u, v);
+        if (s > combined) combined = s;
+        if (combined >= 0.999f) break;
+    }
+    return combined;
+}
+
+float BrushEngine::combineDualMask(float primaryMask, float dualMask, DualBrushMode mode) noexcept {
+    const float p = clamp01(primaryMask);
+    const float d = clamp01(dualMask);
+    switch (mode) {
+        case DualBrushMode::Multiply:
+        case DualBrushMode::Mask:
+            return p * d;
+        case DualBrushMode::LinearBurn: {
+            // Linear Burn en alfa realza cortes secos de tiza cuando hay poros en la segunda punta
+            const float lb = clamp01(p + d - 1.0f);
+            return std::max(lb, p * d * 0.45f);
+        }
+        case DualBrushMode::ColorBurn: {
+            if (d <= 0.002f) return 0.0f;
+            return clamp01(1.0f - (1.0f - p) / d);
+        }
+        case DualBrushMode::Darken:
+            return std::min(p, d);
+        case DualBrushMode::Subtract:
+            return clamp01(p * (1.0f - d));
+        default:
+            return p * d;
+    }
+}
+
 void BrushEngine::beginStroke(TiledLayerSurface& surface,
                               const NormalizedInputSample& firstSample,
                               const TiledLayerSurface* backdropSurface) {
@@ -726,11 +846,17 @@ void BrushEngine::beginStrokeMulti(TiledLayerSurface& surface,
         m_paths[i].smoothDirX = std::cos(baseAngle);
         m_paths[i].smoothDirY = std::sin(baseAngle);
         m_paths[i].distanceCarryPx = 0.0;
+        m_paths[i].dualDistanceCarryPx = 0.0;
+        m_paths[i].hasDualAnchor = false;
+        m_paths[i].dualStamps.clear();
         m_paths[i].hasSmudgeColor = false;
 
         const double t0 = nowUs();
         const EvalDabParams params = evaluateSample(firstSample, m_paths[i].lastDirAngleRad);
         const double t1 = nowUs();
+        if (m_preset.dualBrushEnabled) {
+            spawnDualStamp(m_paths[i], px, py, params.diameterPx);
+        }
         stampDab(surface,
                  m_paths[i],
                  px + params.scatterOffsetX,
@@ -792,9 +918,22 @@ void BrushEngine::continueStrokeMulti(TiledLayerSurface& surface,
         if (segLen > 1e-5) {
             const double ux = dx / segLen;
             const double uy = dy / segLen;
+            const double dualStep = m_preset.dualBrushEnabled
+                ? std::max(2.0, params.diameterPx * std::clamp(m_preset.dualSizeRatio, 0.15, 6.0) *
+                                    std::clamp(m_preset.dualSpacingRatio, 0.08, 2.0))
+                : 0.0;
             int dabsInSeg = 0;
             while (traveled + step <= segLen && dabsInSeg < 512) {
                 traveled += step;
+                if (m_preset.dualBrushEnabled) {
+                    ps.dualDistanceCarryPx += step;
+                    if (!ps.hasDualAnchor || ps.dualDistanceCarryPx >= dualStep) {
+                        const double dpx = ps.lastX + ux * traveled;
+                        const double dpy = ps.lastY + uy * traveled;
+                        spawnDualStamp(ps, dpx, dpy, params.diameterPx);
+                        ps.dualDistanceCarryPx = std::fmod(ps.dualDistanceCarryPx, dualStep);
+                    }
+                }
                 const double px = ps.lastX + ux * traveled + params.scatterOffsetX;
                 const double py = ps.lastY + uy * traveled + params.scatterOffsetY;
                 stampDab(surface, ps, px, py, params, backdropSurface);
@@ -859,11 +998,12 @@ void BrushEngine::stampDab(TiledLayerSurface& surface,
     if (m_preset.family == BrushFamily::SmudgeMix && !m_preset.isEraser) {
         stampSmudgeDab(surface, pathState, cx, cy, params, backdropSurface);
     } else {
-        stampColorDabIndirect(surface, cx, cy, params);
+        stampColorDabIndirect(surface, pathState, cx, cy, params);
     }
 }
 
 void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
+                                        const StrokePathState& pathState,
                                         double cx,
                                         double cy,
                                         const EvalDabParams& params) {
@@ -958,6 +1098,12 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
                     }
 
                     if (mask <= 0.001f) continue;
+
+                    if (m_preset.dualBrushEnabled && !pathState.dualStamps.empty()) {
+                        const float dualMask = sampleDualMaskAtDoc(pathState, docX, docY);
+                        mask = combineDualMask(mask, dualMask, m_preset.dualBrushMode);
+                        if (mask <= 0.001f) continue;
+                    }
 
                     float toothCeiling = 1.0f;
                     if (checkGrain && !isEraser) {
@@ -1112,6 +1258,10 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
                     if (u * u + v * v >= 1.0f) continue;
 
                     float mask = sampleBitmapTip(m_preset.tipKind, u, v);
+                    if (m_preset.dualBrushEnabled && !pathState.dualStamps.empty()) {
+                        const float dualMask = sampleDualMaskAtDoc(pathState, docX, docY);
+                        mask = combineDualMask(mask, dualMask, m_preset.dualBrushMode);
+                    }
                     if (checkGrain) {
                         mask = sampleGrainAtDoc(docX, docY, mask, params.pressure01);
                     }

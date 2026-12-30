@@ -53,6 +53,27 @@ inline const char* toString(TipKind t) noexcept {
     }
 }
 
+enum class DualBrushMode {
+    Multiply = 0,
+    LinearBurn = 1,
+    ColorBurn = 2,
+    Darken = 3,
+    Subtract = 4,
+    Mask = 5
+};
+
+inline const char* toString(DualBrushMode m) noexcept {
+    switch (m) {
+        case DualBrushMode::Multiply: return "Multiply";
+        case DualBrushMode::LinearBurn: return "LinearBurn";
+        case DualBrushMode::ColorBurn: return "ColorBurn";
+        case DualBrushMode::Darken: return "Darken";
+        case DualBrushMode::Subtract: return "Subtract";
+        case DualBrushMode::Mask: return "Mask";
+        default: return "Multiply";
+    }
+}
+
 struct BrushPreset {
     std::string id;
     int schemaVersion = 3;
@@ -77,6 +98,22 @@ struct BrushPreset {
     int customTipHeight = 0;
     std::vector<float> customTipAlpha;
 
+    // Pincel Dual: segunda punta móvil que recorta/esculpe dinámicamente la máscara principal
+    bool dualBrushEnabled = false;
+    DualBrushMode dualBrushMode = DualBrushMode::Multiply;
+    TipKind dualTipKind = TipKind::ProceduralCircle;
+    double dualSizeRatio = 1.0;        // Escala respecto a baseSizePx (ej. 1.46 = 146%)
+    double dualHardness = 0.25;
+    double dualSpacingRatio = 0.80;
+    double dualScatterRatio = 0.0;
+    double dualAngleDeg = 0.0;
+    double dualAspectRatio = 1.0;
+    bool dualFlipX = false;
+    int dualCount = 1;
+    int dualTipWidth = 0;
+    int dualTipHeight = 0;
+    std::vector<float> dualTipAlpha;
+
     // Textura Dual: absorción universal del lienzo + textura propia del material del pincel
     bool hasPaperGrain = false;
     double canvasAbsorption = 1.0;     // 0..1.5: peso de absorción del soporte del lienzo global
@@ -85,7 +122,7 @@ struct BrushPreset {
     double tipGrainStrength = 0.0;     // 0..1: textura propia del material (tiza/crayón/grafito/patrón)
     double tipGrainScale = 1.0;        // 0.25..4.0: escala de la textura propia del pincel
     double tipGrainContrast = 1.0;     // 0.25..2.5: contraste interno del grano del pincel
-    int customGrainWidth = 0;          // Patrón/textura bitmap embebido (.kpp / .abr patt)
+    int customGrainWidth = 0;          // Patrón/textura bitmap embebido (.kpp / .abr patt / .tpl tppa)
     int customGrainHeight = 0;
     std::vector<float> customGrainAlpha;
 
