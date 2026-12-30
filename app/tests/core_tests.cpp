@@ -58,6 +58,14 @@ std::vector<studio::NormalizedInputSample> buildSyntheticStroke(double x0, doubl
     return out;
 }
 
+const studio::BrushPreset& findPresetById(const std::vector<studio::BrushPreset>& presets,
+                                          const std::string& id) {
+    for (const auto& p : presets) {
+        if (p.id == id) return p;
+    }
+    return presets.front();
+}
+
 } // namespace
 
 int main() {
@@ -132,7 +140,7 @@ int main() {
         TEST_CHECK(doc.setLayerBlendMode(layer3Id, BlendMode::Multiply));
         TEST_CHECK(doc.setLayerOpacity(layer3Id, 0.65));
 
-        auto airbrush = presets[2];
+        auto airbrush = findPresetById(presets, "airbrush_soft");
         airbrush.baseSizePx = 120.0;
         engine.setPreset(airbrush);
         const auto t0 = std::chrono::steady_clock::now();
@@ -372,8 +380,8 @@ int main() {
         doc.setPaperSurface(PaperSurfaceType::CharcoalLaid, 1.2, 0.85);
 
         BrushEngine engine;
-        // 8a. Caligrafico (index 3)
-        BrushPreset cal = presets[3];
+        // 8a. Caligrafico
+        BrushPreset cal = findPresetById(presets, "calligraphy_chisel");
         cal.color = ColorRGBA8{20, 20, 28, 255};
         engine.setPreset(cal);
         const auto sCal = buildSyntheticStroke(80.0, 120.0, 280.0, 160.0, 30);
@@ -382,10 +390,10 @@ int main() {
         const auto telCal = doc.endStroke(engine);
         TEST_CHECK(telCal.dabsEmitted > 10);
 
-        // 8b. Pincel de mezcla / Smudge (index 5) arrastrando pigmento desde x=140 hacia x=260
+        // 8b. Pincel de mezcla / Smudge arrastrando pigmento desde x=140 hacia x=260
         const auto paintId = doc.addLayer("Pintura Base");
         doc.selectLayer(paintId);
-        BrushPreset ink = presets[0];
+        BrushPreset ink = findPresetById(presets, "inking_gpen");
         ink.baseSizePx = 28.0;
         ink.color = ColorRGBA8{220, 30, 30, 255};
         engine.setPreset(ink);
@@ -394,7 +402,7 @@ int main() {
         for (std::size_t i = 1; i < sPaint.size(); ++i) doc.continueStroke(engine, sPaint[i]);
         doc.endStroke(engine);
 
-        BrushPreset smudge = presets[5];
+        BrushPreset smudge = findPresetById(presets, "smudge_blend");
         smudge.baseSizePx = 24.0;
         smudge.smudgeLength = 0.85;
         smudge.colorRate = 0.0;
@@ -569,7 +577,7 @@ int main() {
         bool hasChalk = false, hasCrayon = false;
         for (const auto& pr : presets) {
             if (pr.tipKind == TipKind::BitmapChalk) hasChalk = true;
-            if (pr.id == "builtin_crayon") hasCrayon = true;
+            if (pr.id == "wax_crayon") hasCrayon = true;
         }
         TEST_CHECK(hasChalk && hasCrayon);
 
@@ -578,7 +586,7 @@ int main() {
         doc.setPaperCalibration(1.0, 0.90, 1.6, 0.0);
 
         BrushEngine engine;
-        BrushPreset chalk = presets[6]; // Tiza Pastel
+        BrushPreset chalk = findPresetById(presets, "chalk_pastel"); // Tiza Pastel
         chalk.baseSizePx = 30.0;
         chalk.opacity = 0.45;
         chalk.flow = 0.55;
@@ -592,9 +600,19 @@ int main() {
 
         std::vector<TileDirtyUpload> uploads;
         doc.syncComposite(uploads, true);
-        // Al tener opacity=0.45 sobre papel claro, ningun pixel del trazo debe quedar totalmente negro/saturado
-        const ColorRGBA8 chalkPx = doc.sampleCompositePixel(180, 200);
-        TEST_CHECK(chalkPx.b > chalkPx.r);
+        // Al tener opacity=0.45 y grano poroso sobre papel claro (~246,244,238),
+        // debe haber depósito azul en las crestas sin saturar ningún píxel al 100%
+        bool hasChalkDeposit = false;
+        int minRedChannel = 255;
+        for (int py = 185; py <= 215; ++py) {
+            for (int px = 165; px <= 195; ++px) {
+                const ColorRGBA8 c = doc.sampleCompositePixel(px, py);
+                if (c.b > c.r + 12) hasChalkDeposit = true;
+                minRedChannel = std::min<int>(minRedChannel, c.r);
+            }
+        }
+        TEST_CHECK(hasChalkDeposit);
+        TEST_CHECK(minRedChannel >= 120); // opacity 0.45 impide llegar a rojo=30 del color puro
         std::cout << "[OK] Calibracion universal, textura dual (tiza/crayon), curvas y Opacidad x Flujo" << std::endl;
     }
 
