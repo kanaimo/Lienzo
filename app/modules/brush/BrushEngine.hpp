@@ -106,7 +106,9 @@ private:
         double lastDirAngleRad = 0.0;
         double distanceCarryPx = 0.0;
         double dualDistanceCarryPx = 0.0;
+        double lastDualDiamPx = 0.0;
         bool hasDualAnchor = false;
+        bool hasMovedSinceDual = false;
         bool hasLastSample = false;
         NormalizedInputSample lastSample{};
         bool hasSmudgeColor = false;
@@ -121,7 +123,8 @@ private:
         int row = 0;
         ConstTilePtr beforeSnapshot;
         std::array<float, kTilePixelCount> accumAlpha{};
-        std::vector<float> dualMask; // Asignado perezosamente solo cuando dualBrushEnabled == true
+        std::vector<float> dualMask;      // Asignado perezosamente solo cuando dualBrushEnabled == true
+        std::vector<float> strokeOpacity; // Opacidad real por píxel (evita saltos al recomponer con pincel dual)
     };
 
     static void buildMipPyramid(const float* src, int w, int h, TipMipPyramid& out);

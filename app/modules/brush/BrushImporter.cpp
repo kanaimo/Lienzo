@@ -153,27 +153,32 @@ inline std::uint8_t paethPredictor(int a, int b, int c) noexcept {
     return static_cast<std::uint8_t>(c);
 }
 
-void downsampleMaskMax256(const std::vector<float>& src,
-                          int srcW,
-                          int srcH,
-                          std::vector<float>& dst,
-                          int& dstW,
-                          int& dstH) {
+void downsampleMaskMax(const std::vector<float>& src,
+                       int srcW,
+                       int srcH,
+                       int maxDim,
+                       std::vector<float>& dst,
+                       int& dstW,
+                       int& dstH,
+                       double* outScaleRatio = nullptr) {
+    if (outScaleRatio) *outScaleRatio = 1.0;
     if (srcW <= 0 || srcH <= 0 || src.size() < static_cast<std::size_t>(srcW) * static_cast<std::size_t>(srcH)) {
         dstW = 0;
         dstH = 0;
         dst.clear();
         return;
     }
-    if (srcW <= 256 && srcH <= 256) {
+    const int limit = std::max(16, maxDim);
+    if (srcW <= limit && srcH <= limit) {
         dst = src;
         dstW = srcW;
         dstH = srcH;
         return;
     }
-    const double scale = 256.0 / static_cast<double>(std::max(srcW, srcH));
+    const double scale = static_cast<double>(limit) / static_cast<double>(std::max(srcW, srcH));
     dstW = std::max(1, static_cast<int>(std::lround(srcW * scale)));
     dstH = std::max(1, static_cast<int>(std::lround(srcH * scale)));
+    if (outScaleRatio) *outScaleRatio = static_cast<double>(dstW) / static_cast<double>(srcW);
     dst.resize(static_cast<std::size_t>(dstW) * static_cast<std::size_t>(dstH));
 
     for (int y = 0; y < dstH; ++y) {
@@ -195,6 +200,15 @@ void downsampleMaskMax256(const std::vector<float>& src,
             dst[static_cast<std::size_t>(y * dstW + x)] = clamp01f(a + (b - a) * fy);
         }
     }
+}
+
+void downsampleMaskMax256(const std::vector<float>& src,
+                          int srcW,
+                          int srcH,
+                          std::vector<float>& dst,
+                          int& dstW,
+                          int& dstH) {
+    downsampleMaskMax(src, srcW, srcH, 256, dst, dstW, dstH, nullptr);
 }
 
 bool decodePngToAlpha(const std::uint8_t* pngData,
@@ -558,7 +572,9 @@ bool decodePackBitsAbrImage(const std::uint8_t* data,
                             bool compressed,
                             std::vector<float>& outAlpha,
                             int& outW,
-                            int& outH) {
+                            int& outH,
+                            int maxDim = 256,
+                            double* outScaleRatio = nullptr) {
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || (depth != 8 && depth != 16)) {
         return false;
     }
@@ -577,7 +593,7 @@ bool decodePackBitsAbrImage(const std::uint8_t* data,
                 full[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = clamp01f(v);
             }
         }
-        downsampleMaskMax256(full, width, height, outAlpha, outW, outH);
+        downsampleMaskMax(full, width, height, maxDim, outAlpha, outW, outH, outScaleRatio);
         return true;
     }
 
@@ -626,7 +642,7 @@ bool decodePackBitsAbrImage(const std::uint8_t* data,
         }
     }
 
-    downsampleMaskMax256(full, width, height, outAlpha, outW, outH);
+    downsampleMaskMax(full, width, height, maxDim, outAlpha, outW, outH, outScaleRatio);
     return true;
 }
 
@@ -1349,6 +1365,7 @@ struct TplPattern {
     std::string name;
     int width = 0;
     int height = 0;
+    double scaleRatio = 1.0;
     std::vector<float> alpha;
 };
 
@@ -1400,6 +1417,7 @@ void parseTplPatternBlock(const std::uint8_t* block,
         int validChannels = 0;
         int patW = 0;
         int patH = 0;
+        double scaleRatio = 1.0;
         for (std::uint32_t ch = 0; ch < readCh && cp + 8 <= patLen; ++ch) {
             const std::uint32_t written = readBe32(pat + cp);
             const std::uint32_t chLen = readBe32(pat + cp + 4);
@@ -1422,11 +1440,14 @@ void parseTplPatternBlock(const std::uint8_t* block,
 
             std::vector<float> chAlpha;
             int outW = 0, outH = 0;
-            if (decodePackBitsAbrImage(chData + 23, chLen - 23, cw, chH, depth, compr == 1, chAlpha, outW, outH)) {
+            double chScaleRatio = 1.0;
+            // Conservar resolución nativa de patrones hasta 1024 px para no emborronar el tejido de tiza/lienzo
+            if (decodePackBitsAbrImage(chData + 23, chLen - 23, cw, chH, depth, compr == 1, chAlpha, outW, outH, 1024, &chScaleRatio)) {
                 if (validChannels == 0) {
                     accum = std::move(chAlpha);
                     patW = outW;
                     patH = outH;
+                    scaleRatio = chScaleRatio;
                     validChannels = 1;
                 } else if (outW == patW && outH == patH && chAlpha.size() == accum.size()) {
                     for (std::size_t k = 0; k < accum.size(); ++k) {
@@ -1447,6 +1468,7 @@ void parseTplPatternBlock(const std::uint8_t* block,
             tp.name = std::move(patName);
             tp.width = patW;
             tp.height = patH;
+            tp.scaleRatio = scaleRatio;
             tp.alpha = std::move(accum);
             outPatterns.push_back(std::move(tp));
         }
@@ -1478,8 +1500,10 @@ struct TplParsedTool {
     double sizeJitter = 0.0;
     double roundnessJitter = 0.0;
     bool pressureOpacity = false;
+    double minOpacityRatio = 0.0;
     double opacityJitter = 0.0;
     bool pressureFlow = false;
+    double minFlowRatio = 0.0;
     double angleJitter = 0.0;
     bool angleFollowDirection = false;
     bool tiltDynamics = false;
@@ -1766,6 +1790,12 @@ private:
                     } else if (ctrl == 6 && scope == "angleDynamics") {
                         t.angleFollowDirection = true;
                     }
+                } else if (key == "Mnm " && (type == "UntF" || type == "doub")) {
+                    const double mn = std::clamp(readNumVal(type) / 100.0, 0.0, 1.0);
+                    if (scope == "szVr") t.minDiameterRatio = std::max(t.minDiameterRatio, mn);
+                    else if (scope == "opVr") t.minOpacityRatio = mn;
+                    else if (scope == "prVr") t.minFlowRatio = mn;
+                    else if (scope == "roundnessDynamics") t.minRoundness = std::clamp(std::max(t.minRoundness, mn), 0.08, 1.0);
                 } else if (key == "jitter" && (type == "UntF" || type == "doub")) {
                     const double j = std::clamp(readNumVal(type) / 100.0, 0.0, 2.0);
                     if (scope == "szVr") t.sizeJitter = std::clamp(j, 0.0, 1.0);
@@ -2039,12 +2069,12 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         }
         if (t.pressureOpacity) {
             p.pressureToOpacity.enabled = true;
-            p.pressureToOpacity.minOut = 0.12;
+            p.pressureToOpacity.minOut = std::clamp(t.minOpacityRatio, 0.0, 0.95);
             rep.conservedParams.push_back("pressureToOpacity");
         }
         if (t.pressureFlow) {
             p.pressureToFlow.enabled = true;
-            p.pressureToFlow.minOut = 0.15;
+            p.pressureToFlow.minOut = std::clamp(t.minFlowRatio, 0.0, 0.95);
             rep.conservedParams.push_back("pressureToFlow");
         }
         if (t.tiltDynamics) {
@@ -2093,6 +2123,9 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
                     p.customGrainWidth = pat.width;
                     p.customGrainHeight = pat.height;
                     p.customGrainAlpha = pat.alpha;
+                    if (pat.scaleRatio > 0.05 && pat.scaleRatio < 0.999) {
+                        p.tipGrainScale = std::clamp(p.tipGrainScale * pat.scaleRatio, 0.25, 4.0);
+                    }
                     if (t.invertTexture) {
                         for (float& v : p.customGrainAlpha) v = 1.0f - v;
                     }

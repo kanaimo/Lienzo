@@ -293,7 +293,7 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.tipKind = static_cast<TipKind>(std::clamp(o.value(QStringLiteral("tipKind")).toInt(0), 0, 6));
     p.customTipWidth = o.value(QStringLiteral("customTipWidth")).toInt(0);
     p.customTipHeight = o.value(QStringLiteral("customTipHeight")).toInt(0);
-    if (p.customTipWidth > 0 && p.customTipHeight > 0 && p.customTipWidth <= 512 && p.customTipHeight <= 512) {
+    if (p.customTipWidth > 0 && p.customTipHeight > 0 && p.customTipWidth <= 1024 && p.customTipHeight <= 1024) {
         decodeAlphaFromBase64(o.value(QStringLiteral("customTipAlpha")).toString(),
                               p.customTipWidth * p.customTipHeight,
                               p.customTipAlpha);
@@ -319,7 +319,7 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.dualCount = std::clamp(o.value(QStringLiteral("dualCount")).toInt(1), 1, 6);
     p.dualTipWidth = o.value(QStringLiteral("dualTipWidth")).toInt(0);
     p.dualTipHeight = o.value(QStringLiteral("dualTipHeight")).toInt(0);
-    if (p.dualTipWidth > 0 && p.dualTipHeight > 0 && p.dualTipWidth <= 512 && p.dualTipHeight <= 512) {
+    if (p.dualTipWidth > 0 && p.dualTipHeight > 0 && p.dualTipWidth <= 1024 && p.dualTipHeight <= 1024) {
         decodeAlphaFromBase64(o.value(QStringLiteral("dualTipAlpha")).toString(),
                               p.dualTipWidth * p.dualTipHeight,
                               p.dualTipAlpha);
@@ -346,7 +346,7 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.protectTexture = o.value(QStringLiteral("protectTexture")).toBool(false);
     p.customGrainWidth = o.value(QStringLiteral("customGrainWidth")).toInt(0);
     p.customGrainHeight = o.value(QStringLiteral("customGrainHeight")).toInt(0);
-    if (p.customGrainWidth > 0 && p.customGrainHeight > 0 && p.customGrainWidth <= 512 && p.customGrainHeight <= 512) {
+    if (p.customGrainWidth > 0 && p.customGrainHeight > 0 && p.customGrainWidth <= 1024 && p.customGrainHeight <= 1024) {
         decodeAlphaFromBase64(o.value(QStringLiteral("customGrainAlpha")).toString(),
                               p.customGrainWidth * p.customGrainHeight,
                               p.customGrainAlpha);

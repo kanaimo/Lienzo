@@ -1272,6 +1272,132 @@ int main() {
         std::cout << "[OK] Fases C y D: modos de textura, texturizado suave, mipmaps de puntas y grano Texturizado vs Rodante" << std::endl;
     }
 
+    // 17. Pruebas Fase E: poros blancos vivos bajo trazos densos, cierre dual al final del trazo
+    //     y opacidad retroactiva por píxel en Pincel Dual
+    {
+        // 17a. Poros blancos (0.0f) sobreviven a decenas de huellas superpuestas sin suelo artificial
+        auto minValleyAlpha = [](TextureBlendMode mode) -> int {
+            TiledLayerSurface surf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "pore_test";
+            p.name = "Pore Test";
+            p.baseSizePx = 44.0;
+            p.spacingRatio = 0.04;
+            p.hardness = 1.0;
+            p.opacity = 1.0;
+            p.flow = 0.90;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.hasPaperGrain = true;
+            p.canvasAbsorption = 0.0;
+            p.tipGrainStrength = 1.0;
+            p.tipGrainScale = 1.0;
+            p.tipGrainContrast = 1.0;
+            p.textureBlendMode = mode;
+            p.softTexturing = false;
+            p.textureDepth = 1.0;
+            p.textureMinDepth = 0.0;
+            p.customGrainWidth = 16;
+            p.customGrainHeight = 16;
+            p.customGrainAlpha.assign(256, 0.0f);
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) {
+                    p.customGrainAlpha[static_cast<std::size_t>(y * 16 + x)] =
+                        (((x / 8) + (y / 8)) % 2 == 0) ? 1.0f : 0.0f;
+                }
+            }
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            eng.setPreset(p);
+            NormalizedInputSample s0{}; s0.docX = 80.0; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+            NormalizedInputSample s1{}; s1.docX = 160.0; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 16000;
+            eng.beginStroke(surf, s0);
+            eng.continueStroke(surf, s1);
+            eng.endStroke(surf, 1);
+            const std::uint8_t* px = surf.tilePixels(0, 0);
+            int minA = 255;
+            for (int y = 116; y <= 140; ++y) {
+                for (int x = 92; x <= 148; ++x) {
+                    minA = std::min<int>(minA, px[(y * kTileSize + x) * 4 + 3]);
+                }
+            }
+            return minA;
+        };
+
+        TEST_CHECK(minValleyAlpha(TextureBlendMode::Subtract) < 20);
+        TEST_CHECK(minValleyAlpha(TextureBlendMode::LinearHeight) < 20);
+
+        // 17b. Cierre dual al final del trazo: un trazo de longitud 1.4x dualDiam cubre el extremo final
+        {
+            TiledLayerSurface endSurf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "dual_end";
+            p.name = "Dual End";
+            p.baseSizePx = 40.0;
+            p.spacingRatio = 0.15;
+            p.hardness = 1.0;
+            p.opacity = 1.0;
+            p.flow = 1.0;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.dualBrushEnabled = true;
+            p.dualBrushMode = DualBrushMode::Multiply;
+            p.dualSizeRatio = 1.0;
+            p.dualSpacingRatio = 1.0;
+            p.dualTipKind = TipKind::ProceduralCircle;
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            eng.setPreset(p);
+
+            const double endX = 60.0 + 40.0 * 1.4; // 116.0 (termina entre el sello 1.0 y el 2.0)
+            NormalizedInputSample s0{}; s0.docX = 60.0; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+            NormalizedInputSample s1{}; s1.docX = endX; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 16000;
+            eng.beginStroke(endSurf, s0);
+            eng.continueStroke(endSurf, s1);
+            eng.endStroke(endSurf, 1);
+            const std::uint8_t* px = endSurf.tilePixels(0, 0);
+            TEST_CHECK(px != nullptr);
+            const int endA = px[(128 * kTileSize + static_cast<int>(endX)) * 4 + 3];
+            TEST_CHECK(endA > 180);
+        }
+
+        // 17c. Opacidad retroactiva por píxel: la zona inicial con presión baja no salta a opacity=1.0
+        {
+            TiledLayerSurface opSurf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "dual_op";
+            p.name = "Dual Op";
+            p.baseSizePx = 36.0;
+            p.spacingRatio = 0.12;
+            p.hardness = 1.0;
+            p.opacity = 1.0;
+            p.flow = 1.0;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.pressureToSize.enabled = false;
+            p.pressureToOpacity = {true, 0.0, 1.0, 1.0, 0.20, 1.0, false};
+            p.dualBrushEnabled = true;
+            p.dualBrushMode = DualBrushMode::Multiply;
+            p.dualSizeRatio = 1.6;
+            p.dualSpacingRatio = 0.55;
+            p.dualTipKind = TipKind::ProceduralCircle;
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            eng.setPreset(p);
+
+            NormalizedInputSample s0{}; s0.docX = 80.0; s0.docY = 128.0; s0.pressure = 0.35; s0.timestampUs = 0;
+            NormalizedInputSample s1{}; s1.docX = 110.0; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 16000;
+            eng.beginStroke(opSurf, s0);
+            eng.continueStroke(opSurf, s1);
+            eng.endStroke(opSurf, 1);
+            const std::uint8_t* px = opSurf.tilePixels(0, 0);
+            TEST_CHECK(px != nullptr);
+            // Pixel x=72: sólo tocado por el inicio ligero (pressure=0.35 -> opacidad ~0.48),
+            // pero cubierto retroactivamente por el sello dual posterior
+            const int startLeftA = px[(128 * kTileSize + 72) * 4 + 3];
+            TEST_CHECK(startLeftA > 20 && startLeftA < 180);
+        }
+
+        std::cout << "[OK] Fase E: poros blancos vivos, cierre dual final y opacidad retroactiva por pixel" << std::endl;
+    }
+
     std::cout << "=== Todas las pruebas del nucleo aprobadas ===" << std::endl;
     return 0;
 }

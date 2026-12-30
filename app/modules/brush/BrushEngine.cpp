@@ -775,25 +775,24 @@ float BrushEngine::sampleIntrinsicBrushGrain(double texX,
             break;
         }
         case TextureBlendMode::Subtract: {
-            const float edgeFade = soft ? (0.35f + 0.65f * rawMask) : 1.0f;
+            // Fórmula Photoshop/Krita Subtract: abre poros blancos puros según profundidad real
+            const float edgeFade = soft ? (0.45f + 0.55f * rawMask) : 1.0f;
             texVal = clamp01(rawMask - (1.0f - gCal) * effDepth * edgeFade);
             break;
         }
         case TextureBlendMode::LinearHeight: {
-            if (soft) {
-                // Transición suave estilo Krita 5.3 / Photoshop sin corte rígido de cuadrícula en bordes difusos
-                const float invBand = 1.0f / std::max(0.10f, 1.0f - effDepth * 0.78f);
-                const float lh = clamp01((rawMask * (1.0f + effDepth * 0.35f) - (1.0f - gCal) * effDepth) * invBand);
-                texVal = clamp01(rawMask + (lh - rawMask) * std::max(0.20f, effDepth));
-            } else {
-                texVal = clamp01((rawMask + gCal - 1.0f) * (1.0f + effDepth * 2.2f));
-            }
+            // Fórmula Photoshop/Krita Linear Height: conserva poros profundos incluso con trazo denso
+            const float invScale = 1.0f / std::max(0.12f, 1.0f - effDepth * 0.50f);
+            const float carve = (1.0f - gCal) * effDepth * (soft ? 0.85f : 1.0f);
+            texVal = clamp01((rawMask - carve) * invScale);
+            if (rawMask <= 0.001f) texVal = 0.0f;
             break;
         }
         case TextureBlendMode::Height: {
-            const float cutoff = (1.0f - rawMask) * (1.0f - pressFill * 0.35f);
-            const float slope = soft ? 1.35f : 2.15f;
-            const float tooth = clamp01((gCal - cutoff) * slope);
+            // Fórmula Photoshop/Krita Height: rampa de umbral físico según altura de papel y presión
+            const float denom = std::max(0.06f, soft ? 0.68f : 0.42f);
+            const float cutoff = (1.0f - rawMask) * (1.0f - pressFill * 0.30f) + (1.0f - effDepth) * (-0.35f);
+            const float tooth = clamp01((gCal - std::max(0.0f, cutoff)) / denom);
             texVal = clamp01(rawMask * ((1.0f - effDepth) + effDepth * tooth));
             break;
         }
@@ -848,9 +847,9 @@ float BrushEngine::sampleGrainAtDoc(double docX,
         effectiveStrength = clamp01(m_preset.grainStrength * 0.55 * absorption);
     } else {
         if (outToothCeiling) {
-            if (m_preset.tipGrainStrength > 0.30) {
-                const float gMask = sampleIntrinsicBrushGrain(texX, texY, 0.72f, pressure01, depthJitter01);
-                *outToothCeiling = clamp01(0.32f + gMask * 0.72f);
+            if (m_preset.customGrainWidth > 0 || m_preset.tipGrainStrength > 0.20) {
+                // Sin suelo artificial: permite poros blancos nítidos incluso con decenas de huellas superpuestas
+                *outToothCeiling = sampleIntrinsicBrushGrain(texX, texY, 1.0f, pressure01, depthJitter01);
             } else {
                 *outToothCeiling = 1.0f;
             }
@@ -883,14 +882,18 @@ float BrushEngine::sampleGrainAtDoc(double docX,
         }
 
         if (outToothCeiling) {
-            if (!isWet && m_paperType != PaperSurfaceType::None && effectiveStrength >= 0.38) {
+            float intrinsicCeil = 1.0f;
+            if (!isWet && (m_preset.customGrainWidth > 0 || m_preset.tipGrainStrength > 0.20)) {
+                intrinsicCeil = sampleIntrinsicBrushGrain(texX, texY, 1.0f, pressure01, depthJitter01);
+            }
+            float paperCeil = 1.0f;
+            if (!isWet && m_paperType != PaperSurfaceType::None && effectiveStrength >= 0.32) {
                 const float hRaw = m_paperSurface->sampleHeight(effectiveType, docX, docY, effectiveScale);
                 const float h = SurfaceSystem::calibrateHeight(hRaw, m_docContrast, m_docBrightness);
-                const float ceilMin = clamp01(0.16f + pressure01 * 0.42f);
-                *outToothCeiling = clamp01(ceilMin + (1.0f - ceilMin) * clamp01(h * 1.25f));
-            } else {
-                *outToothCeiling = 1.0f;
+                const float ceilMin = clamp01(pressure01 * 0.14f);
+                paperCeil = clamp01(ceilMin + (1.0f - ceilMin) * clamp01(h * 1.25f));
             }
+            *outToothCeiling = std::min(intrinsicCeil, paperCeil);
         }
         return mod;
     }
@@ -915,6 +918,11 @@ void BrushEngine::ensureTileScratch(TiledLayerSurface& surface,
             scratch.dualMask.assign(kTilePixelCount, 0.0f);
         } else {
             std::fill(scratch.dualMask.begin(), scratch.dualMask.end(), 0.0f);
+        }
+        if (scratch.strokeOpacity.size() != kTilePixelCount) {
+            scratch.strokeOpacity.assign(kTilePixelCount, 0.0f);
+        } else {
+            std::fill(scratch.strokeOpacity.begin(), scratch.strokeOpacity.end(), 0.0f);
         }
     }
     m_touchedTileIndices.push_back(tileIdx);
@@ -976,7 +984,7 @@ void BrushEngine::stampDualDabToMask(TiledLayerSurface& surface,
     const double maxScatter = dualDiam * std::clamp(m_preset.dualScatterRatio, 0.0, 2.0);
     const bool isDualCustom = (m_preset.dualTipKind == TipKind::CustomBitmap);
     const bool isEraser = m_preset.isEraser;
-    const float strokeOpF = static_cast<float>(clamp01(m_preset.opacity));
+    const float fallbackOpF = static_cast<float>(clamp01(m_preset.opacity));
     const float srcR = static_cast<float>(m_preset.color.r);
     const float srcG = static_cast<float>(m_preset.color.g);
     const float srcB = static_cast<float>(m_preset.color.b);
@@ -1077,11 +1085,15 @@ void BrushEngine::stampDualDabToMask(TiledLayerSurface& surface,
                         if (nextD <= prevD + 1e-4f) continue;
                         scratch.dualMask[static_cast<std::size_t>(idx)] = nextD;
 
-                        // Si el pincel principal ya depositó pigmento aquí, recomponer retroactivamente sin huecos
+                        // Si el pincel principal ya depositó pigmento aquí, recomponer retroactivamente con la opacidad real de ese píxel
                         const float primAcc = scratch.accumAlpha[static_cast<std::size_t>(idx)];
                         if (primAcc > 1e-4f && tilePixels && base) {
+                            const float pixOpF = (scratch.strokeOpacity.size() == kTilePixelCount &&
+                                                  scratch.strokeOpacity[static_cast<std::size_t>(idx)] > 1e-4f)
+                                ? scratch.strokeOpacity[static_cast<std::size_t>(idx)]
+                                : fallbackOpF;
                             const float effAcc = combineDualMask(primAcc, nextD, m_preset.dualBrushMode);
-                            writeCompositedPixel(tilePixels, base, idx, effAcc * strokeOpF, srcR, srcG, srcB, isEraser);
+                            writeCompositedPixel(tilePixels, base, idx, effAcc * pixOpF, srcR, srcG, srcB, isEraser);
                             anyComposited = true;
                         }
                     }
@@ -1196,7 +1208,9 @@ void BrushEngine::beginStrokeMulti(TiledLayerSurface& surface,
         m_paths[i].smoothDirY = std::sin(baseAngle);
         m_paths[i].distanceCarryPx = 0.0;
         m_paths[i].dualDistanceCarryPx = 0.0;
+        m_paths[i].lastDualDiamPx = 0.0;
         m_paths[i].hasDualAnchor = false;
+        m_paths[i].hasMovedSinceDual = false;
         m_paths[i].hasLastSample = true;
         m_paths[i].lastSample = firstSample;
         m_paths[i].hasSmudgeColor = false;
@@ -1208,7 +1222,9 @@ void BrushEngine::beginStrokeMulti(TiledLayerSurface& surface,
             const double t1 = nowUs();
             if (c == 0 && m_preset.dualBrushEnabled) {
                 stampDualDabToMask(surface, px, py, params.diameterPx, m_paths[i].lastDirAngleRad);
+                m_paths[i].lastDualDiamPx = params.diameterPx;
                 m_paths[i].hasDualAnchor = true;
+                m_paths[i].hasMovedSinceDual = false;
             }
             stampDab(surface,
                      m_paths[i],
@@ -1296,14 +1312,17 @@ void BrushEngine::continueStrokeMulti(TiledLayerSurface& surface,
                         refDiam = dabParams.diameterPx;
                         step = std::max(0.5, refDiam * std::max(0.03, m_preset.spacingRatio));
                         if (m_preset.dualBrushEnabled) {
+                            ps.lastDualDiamPx = refDiam;
                             const double dualStep = std::max(
                                 2.0,
                                 refDiam * std::clamp(m_preset.dualSizeRatio, 0.15, 6.0) *
                                     std::clamp(m_preset.dualSpacingRatio, 0.08, 2.0));
                             ps.dualDistanceCarryPx += step;
+                            ps.hasMovedSinceDual = true;
                             if (!ps.hasDualAnchor || ps.dualDistanceCarryPx >= dualStep) {
                                 stampDualDabToMask(surface, anchorX, anchorY, refDiam, ps.lastDirAngleRad);
                                 ps.hasDualAnchor = true;
+                                ps.hasMovedSinceDual = false;
                                 ps.dualDistanceCarryPx = std::fmod(ps.dualDistanceCarryPx, dualStep);
                             }
                         }
@@ -1337,6 +1356,15 @@ void BrushEngine::continueStrokeMulti(TiledLayerSurface& surface,
 StrokeTelemetry BrushEngine::endStroke(TiledLayerSurface& surface,
                                        std::uint64_t layerId,
                                        UndoStrokeEntry* outUndoEntry) {
+    // Asegurar cobertura dual en la cola final del trazo (evita el mordisco/arco sin cubrir al levantar el lápiz)
+    if (m_preset.dualBrushEnabled && m_inStroke) {
+        for (const auto& ps : m_paths) {
+            if (ps.hasMovedSinceDual && ps.lastDualDiamPx > 0.25) {
+                stampDualDabToMask(surface, ps.lastX, ps.lastY, ps.lastDualDiamPx, ps.lastDirAngleRad);
+            }
+        }
+    }
+
     if (outUndoEntry) {
         outUndoEntry->layerId = layerId;
         outUndoEntry->label = m_preset.isEraser ? "Borrador" : m_preset.name;
@@ -1514,6 +1542,10 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
                     if (nextAcc <= prevAcc + 1e-4f) continue;
 
                     scratch.accumAlpha[static_cast<std::size_t>(idx)] = nextAcc;
+                    if (dualBuf && scratch.strokeOpacity.size() == kTilePixelCount) {
+                        const float prevOp = scratch.strokeOpacity[static_cast<std::size_t>(idx)];
+                        scratch.strokeOpacity[static_cast<std::size_t>(idx)] = std::max(prevOp, strokeOpF);
+                    }
                     const float effAcc = dualBuf
                         ? combineDualMask(nextAcc, dualBuf[static_cast<std::size_t>(idx)], m_preset.dualBrushMode)
                         : nextAcc;
