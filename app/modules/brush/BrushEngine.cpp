@@ -2128,12 +2128,16 @@ void BrushEngine::stampColorDabIndirect(TiledLayerSurface& surface,
                         double texX = static_cast<double>(docX);
                         double texY = static_cast<double>(docY);
                         if (anchor == SurfaceAnchorMode::Rolling) {
-                            const double tileSpan = std::max(16.0, static_cast<double>(
-                                m_preset.customGrainWidth > 0 ? m_preset.customGrainWidth : 256));
-                            const double rOffX = std::fmod(pathState.rollingOffsetX, tileSpan);
-                            const double rOffY = std::fmod(pathState.rollingOffsetY, tileSpan);
-                            texX = static_cast<double>(texU) * radius + rOffX;
-                            texY = static_cast<double>(texV) * ry + rOffY;
+                            const double gScale = std::clamp(m_preset.tipGrainScale, 0.2, 4.0);
+                            const double spanX = static_cast<double>(
+                                m_preset.customGrainWidth > 0 ? m_preset.customGrainWidth : 256) * gScale;
+                            const double spanY = static_cast<double>(
+                                m_preset.customGrainHeight > 0 ? m_preset.customGrainHeight : 256) * gScale;
+                            const double rOffX = std::fmod(pathState.rollingOffsetX, std::max(1.0, spanX));
+                            const double rOffY = std::fmod(pathState.rollingOffsetY, std::max(1.0, spanY));
+                            // Restar el desplazamiento acumulado evita cancelar docX-cx (que convertiría Rolling en Texturized)
+                            texX = static_cast<double>(texU) * radius - rOffX;
+                            texY = static_cast<double>(texV) * ry - rOffY;
                         } else if (anchor == SurfaceAnchorMode::StampAnchored) {
                             texX = static_cast<double>(texU) * radius;
                             texY = static_cast<double>(texV) * ry;
@@ -2315,10 +2319,15 @@ void BrushEngine::stampSmudgeDab(TiledLayerSurface& surface,
                         double texX = static_cast<double>(docX);
                         double texY = static_cast<double>(docY);
                         if (anchor == SurfaceAnchorMode::Rolling) {
-                            const double tileSpan = std::max(16.0, static_cast<double>(
-                                m_preset.customGrainWidth > 0 ? m_preset.customGrainWidth : 256));
-                            texX = static_cast<double>(u) * radius + std::fmod(pathState.rollingOffsetX, tileSpan);
-                            texY = static_cast<double>(v) * sRy + std::fmod(pathState.rollingOffsetY, tileSpan);
+                            const double gScale = std::clamp(m_preset.tipGrainScale, 0.2, 4.0);
+                            const double spanX = static_cast<double>(
+                                m_preset.customGrainWidth > 0 ? m_preset.customGrainWidth : 256) * gScale;
+                            const double spanY = static_cast<double>(
+                                m_preset.customGrainHeight > 0 ? m_preset.customGrainHeight : 256) * gScale;
+                            const double rOffX = std::fmod(pathState.rollingOffsetX, std::max(1.0, spanX));
+                            const double rOffY = std::fmod(pathState.rollingOffsetY, std::max(1.0, spanY));
+                            texX = static_cast<double>(u) * radius - rOffX;
+                            texY = static_cast<double>(v) * sRy - rOffY;
                         } else if (anchor == SurfaceAnchorMode::StampAnchored) {
                             texX = static_cast<double>(u) * radius;
                             texY = static_cast<double>(v) * sRy;
