@@ -42,6 +42,33 @@ ApplicationWindow {
     // Popover de ajustes de hoja / capa activa
     property var popoverLayerData: null
     property int brushStudioTab: 0
+    property var collapsedBrushGroups: ({})
+    property int pendingDeleteBrushIndex: -1
+    property string pendingDeleteBrushName: ""
+    property string importTargetGroupChoice: ""
+
+    function isBrushGroupOpen(groupName) {
+        return !Boolean(root.collapsedBrushGroups[groupName])
+    }
+
+    function toggleBrushGroup(groupName) {
+        var next = ({})
+        for (var k in root.collapsedBrushGroups) {
+            next[k] = root.collapsedBrushGroups[k]
+        }
+        next[groupName] = !Boolean(next[groupName])
+        root.collapsedBrushGroups = next
+    }
+
+    function brushesInGroup(groupName) {
+        var out = []
+        var list = canvas.presetsModel
+        for (var i = 0; i < list.length; i++) {
+            var cat = list[i].category || "Usuario"
+            if (cat === groupName) out.push(list[i])
+        }
+        return out
+    }
 
     property int themeIndex: 0
     property real currentHueDeg: 215
@@ -416,7 +443,7 @@ ApplicationWindow {
         }
         else if (actionId === "export_art") canvas.exportArtworkWithDialog()
         else if (actionId === "import_layer") canvas.importImageAsLayerWithDialog()
-        else if (actionId === "import_brush") canvas.importBrushWithDialog()
+        else if (actionId === "import_brush") importBrushTargetPopup.open()
         else if (actionId === "brush_studio") brushEditorPopup.open()
         else if (actionId === "brush_report") canvas.showActiveBrushReport()
         else if (actionId === "toggle_flipbook") canvas.toggleFlipbookMode()
@@ -467,7 +494,10 @@ ApplicationWindow {
         target: canvas
         function onBrushChanged() { root.syncHsvFromCanvas() }
         function onExchangeReportReady() { exchangeReportPopup.open() }
-        function onBrushPackReady() { brushPackPopup.open() }
+        function onBrushPackReady() {
+            importPackGroupField.text = canvas.pendingImportGroup
+            brushPackPopup.open()
+        }
         function onRulerChanged() { rulerOverlay.requestPaint() }
         function onViewChanged() { rulerOverlay.requestPaint() }
         function onLayersChanged() { root.refreshPopoverData() }
@@ -1605,21 +1635,160 @@ ApplicationWindow {
                                                 topPadding: root.compactMode ? 12 : 4
                                                 spacing: 10
 
-                                                GridLayout {
+                                                Column {
                                                     width: parent.width - 24
-                                                    columns: (root.compactMode && artistDockExpanded.width > 540) ? 3 : 2
-                                                    rowSpacing: 8
-                                                    columnSpacing: 8
+                                                    spacing: 8
                                                     Repeater {
-                                                        model: canvas.presetsModel
-                                                        delegate: M3Button {
+                                                        model: canvas.brushGroupsModel
+                                                        delegate: Column {
+                                                            id: brushGroupSection
+                                                            width: parent.width
+                                                            spacing: 6
+                                                            readonly property string gName: modelData.name || "Usuario"
+                                                            readonly property bool gOpen: root.isBrushGroupOpen(gName)
+
+                                                            Rectangle {
+                                                                width: parent.width
+                                                                height: 28
+                                                                radius: 9
+                                                                color: m3.surfaceContainerHigh
+
+                                                                RowLayout {
+                                                                    anchors.fill: parent
+                                                                    anchors.leftMargin: 10
+                                                                    anchors.rightMargin: 10
+                                                                    spacing: 6
+                                                                    Text {
+                                                                        text: brushGroupSection.gOpen ? "▾" : "▸"
+                                                                        color: m3.primary
+                                                                        font.pixelSize: root.uiFontXs
+                                                                        font.weight: Font.Bold
+                                                                    }
+                                                                    Text {
+                                                                        text: brushGroupSection.gName
+                                                                        color: m3.onSurface
+                                                                        font.pixelSize: root.uiFontXs
+                                                                        font.weight: Font.DemiBold
+                                                                        elide: Text.ElideRight
+                                                                        Layout.fillWidth: true
+                                                                    }
+                                                                    Text {
+                                                                        text: String(modelData.count)
+                                                                        color: m3.onSurfaceVariant
+                                                                        font.pixelSize: root.uiFontXs
+                                                                    }
+                                                                }
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    onClicked: root.toggleBrushGroup(brushGroupSection.gName)
+                                                                }
+                                                            }
+
+                                                            GridLayout {
+                                                                visible: brushGroupSection.gOpen
+                                                                width: parent.width
+                                                                columns: (root.compactMode && artistDockExpanded.width > 540) ? 3 : 2
+                                                                rowSpacing: 6
+                                                                columnSpacing: 6
+                                                                Repeater {
+                                                                    model: root.brushesInGroup(brushGroupSection.gName)
+                                                                    delegate: Rectangle {
+                                                                        Layout.fillWidth: true
+                                                                        implicitHeight: root.uiBtnH
+                                                                        radius: 10
+                                                                        readonly property bool isActive: !canvas.eraserMode && canvas.activePresetIndex === modelData.index
+                                                                        color: isActive ? m3.primary : m3.secondaryContainer
+                                                                        border.color: isActive ? m3.primary : "transparent"
+                                                                        border.width: 1
+
+                                                                        RowLayout {
+                                                                            anchors.fill: parent
+                                                                            anchors.leftMargin: 10
+                                                                            anchors.rightMargin: 6
+                                                                            spacing: 4
+                                                                            Text {
+                                                                                text: modelData.name
+                                                                                color: isActive ? m3.onPrimary : m3.onSecondaryContainer
+                                                                                font.pixelSize: root.uiFontXs
+                                                                                font.weight: isActive ? Font.DemiBold : Font.Medium
+                                                                                elide: Text.ElideRight
+                                                                                Layout.fillWidth: true
+                                                                            }
+                                                                            Rectangle {
+                                                                                visible: canvas.presetsModel.length > 1
+                                                                                implicitWidth: 20
+                                                                                implicitHeight: 20
+                                                                                radius: 10
+                                                                                color: delBrushMa.containsMouse
+                                                                                       ? m3.errorContainer
+                                                                                       : "transparent"
+                                                                                Text {
+                                                                                    anchors.centerIn: parent
+                                                                                    text: "✕"
+                                                                                    font.pixelSize: 10
+                                                                                    color: delBrushMa.containsMouse
+                                                                                           ? m3.onErrorContainer
+                                                                                           : (isActive ? m3.onPrimary : m3.onSurfaceVariant)
+                                                                                }
+                                                                                MouseArea {
+                                                                                    id: delBrushMa
+                                                                                    anchors.fill: parent
+                                                                                    hoverEnabled: true
+                                                                                    onClicked: {
+                                                                                        root.pendingDeleteBrushIndex = modelData.index
+                                                                                        root.pendingDeleteBrushName = modelData.name
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+
+                                                                        MouseArea {
+                                                                            anchors.fill: parent
+                                                                            z: -1
+                                                                            onClicked: {
+                                                                                root.pendingDeleteBrushIndex = -1
+                                                                                canvas.selectPreset(modelData.index)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    visible: root.pendingDeleteBrushIndex >= 0
+                                                    width: parent.width - 24
+                                                    implicitHeight: delConfirmRow.implicitHeight + 12
+                                                    radius: 10
+                                                    color: m3.errorContainer
+                                                    RowLayout {
+                                                        id: delConfirmRow
+                                                        anchors.fill: parent
+                                                        anchors.margins: 6
+                                                        spacing: 6
+                                                        Text {
+                                                            text: "¿Eliminar «" + root.pendingDeleteBrushName + "»?"
+                                                            color: m3.onErrorContainer
+                                                            font.pixelSize: root.uiFontXs
+                                                            elide: Text.ElideRight
                                                             Layout.fillWidth: true
-                                                            implicitHeight: root.uiBtnH
-                                                            radiusPx: 10
-                                                            text: modelData.name
-                                                            active: !canvas.eraserMode && canvas.activePresetIndex === modelData.index
-                                                            variant: active ? "filled" : "tonal"
-                                                            onClicked: canvas.selectPreset(modelData.index)
+                                                        }
+                                                        M3Button {
+                                                            text: "No"
+                                                            variant: "text"
+                                                            implicitHeight: 26
+                                                            onClicked: root.pendingDeleteBrushIndex = -1
+                                                        }
+                                                        M3Button {
+                                                            text: "Eliminar"
+                                                            variant: "danger"
+                                                            implicitHeight: 26
+                                                            onClicked: {
+                                                                canvas.deleteBrush(root.pendingDeleteBrushIndex)
+                                                                root.pendingDeleteBrushIndex = -1
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1637,7 +1806,11 @@ ApplicationWindow {
                                                     M3Button {
                                                         text: "+ Importar"
                                                         variant: "tonal"
-                                                        onClicked: canvas.importBrushWithDialog()
+                                                        onClicked: {
+                                                            root.importTargetGroupChoice = ""
+                                                            importCustomGroupField.text = ""
+                                                            importBrushTargetPopup.open()
+                                                        }
                                                     }
                                                     M3Button {
                                                         text: "Ajustes"
@@ -2668,6 +2841,10 @@ ApplicationWindow {
         focus: true
         padding: 18
         property bool showSaveCopyBar: false
+        onAboutToShow: {
+            showSaveCopyBar = false
+            activeBrushGroupField.text = canvas.activeBrushDetails.category || "Usuario"
+        }
 
         background: Rectangle {
             color: m3.surfaceContainerHigh
@@ -2694,11 +2871,21 @@ ApplicationWindow {
                         Layout.fillWidth: true
                     }
                     Text {
-                        text: (canvas.activeBrushDetails.family || "") + " · " + (canvas.activeBrushDetails.tipKind || "")
+                        text: (canvas.activeBrushDetails.category || "Usuario") + " · " + (canvas.activeBrushDetails.family || "") + " · " + (canvas.activeBrushDetails.tipKind || "")
                         color: m3.onSurfaceVariant
                         font.pixelSize: root.uiFontXs
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                    }
+                }
+                M3Button {
+                    text: "Eliminar"
+                    variant: "danger"
+                    enabled: canvas.presetsModel.length > 1
+                    onClicked: {
+                        if (canvas.deleteBrush(canvas.activePresetIndex)) {
+                            brushEditorPopup.close()
+                        }
                     }
                 }
                 M3Button {
@@ -2743,6 +2930,30 @@ ApplicationWindow {
                         canvas.duplicateActiveBrush(brushCopyNameField.text)
                         brushEditorPopup.showSaveCopyBar = false
                     }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: "Grupo:"
+                    color: m3.onSurfaceVariant
+                    font.pixelSize: root.uiFontXs
+                }
+                M3TextField {
+                    id: activeBrushGroupField
+                    Layout.fillWidth: true
+                    implicitHeight: root.uiBtnSmH
+                    text: canvas.activeBrushDetails.category || "Usuario"
+                    placeholderText: "Ej: Usuario, Entintado, Pack..."
+                    onAccepted: canvas.setBrushCategory(canvas.activePresetIndex, text)
+                }
+                M3Button {
+                    text: "Mover"
+                    variant: "tonal"
+                    implicitHeight: root.uiBtnSmH
+                    onClicked: canvas.setBrushCategory(canvas.activePresetIndex, activeBrushGroupField.text)
                 }
             }
 
@@ -3377,13 +3588,132 @@ ApplicationWindow {
     }
 
     // =========================================================================
+    // DESTINO DE IMPORTACIÓN (AUTO .TPL / USUARIO / GRUPO PERSONALIZADO)
+    // =========================================================================
+    Popup {
+        id: importBrushTargetPopup
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 24)
+        modal: true
+        focus: true
+        padding: 18
+        onAboutToShow: {
+            root.importTargetGroupChoice = ""
+            importCustomGroupField.text = ""
+        }
+
+        background: Rectangle {
+            color: m3.surfaceContainerHigh
+            border.color: m3.outlineVariant
+            border.width: 1
+            radius: 22
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: "Importar pincel(es)"
+                    color: m3.onSurface
+                    font.pixelSize: root.uiFontLg
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+                M3Button {
+                    text: "✕"
+                    variant: "text"
+                    implicitWidth: 32
+                    onClicked: importBrushTargetPopup.close()
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "En automático, los paquetes .tpl/.bundle/.abr usan el nombre de sus metadatos o archivo, y los pinceles individuales van a «Usuario»."
+                color: m3.onSurfaceVariant
+                font.pixelSize: root.uiFontXs
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                M3Button {
+                    Layout.fillWidth: true
+                    text: "Automático"
+                    active: root.importTargetGroupChoice === "" && importCustomGroupField.text.trim() === ""
+                    variant: active ? "filled" : "tonal"
+                    onClicked: {
+                        root.importTargetGroupChoice = ""
+                        importCustomGroupField.text = ""
+                    }
+                }
+                M3Button {
+                    Layout.fillWidth: true
+                    text: "Usuario"
+                    active: root.importTargetGroupChoice === "Usuario"
+                    variant: active ? "filled" : "tonal"
+                    onClicked: {
+                        root.importTargetGroupChoice = "Usuario"
+                        importCustomGroupField.text = "Usuario"
+                    }
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: canvas.brushGroupsModel
+                    delegate: M3Button {
+                        visible: modelData.name !== "Usuario"
+                        text: modelData.name
+                        implicitHeight: 28
+                        active: root.importTargetGroupChoice === modelData.name
+                        variant: active ? "filled" : "outlined"
+                        onClicked: {
+                            root.importTargetGroupChoice = modelData.name
+                            importCustomGroupField.text = modelData.name
+                        }
+                    }
+                }
+            }
+            M3TextField {
+                id: importCustomGroupField
+                Layout.fillWidth: true
+                implicitHeight: root.uiBtnSmH
+                placeholderText: "O escribe un grupo nuevo..."
+                onTextEdited: root.importTargetGroupChoice = text.trim()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                M3Button {
+                    text: "Cancelar"
+                    variant: "text"
+                    onClicked: importBrushTargetPopup.close()
+                }
+                Item { Layout.fillWidth: true }
+                M3Button {
+                    text: "Elegir archivo…"
+                    variant: "filled"
+                    radiusPx: 18
+                    onClicked: {
+                        var target = importCustomGroupField.text.trim()
+                        importBrushTargetPopup.close()
+                        canvas.importBrushWithDialog(target)
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
     // SELECTOR DE PAQUETE DE PINCELES (.ABR / .TPL / .BUNDLE)
     // =========================================================================
     Popup {
         id: brushPackPopup
         anchors.centerIn: parent
         width: Math.min(480, root.width - 24)
-        height: Math.min(540, root.height - 32)
+        height: Math.min(560, root.height - 32)
         modal: true
         focus: true
         padding: 18
@@ -3411,6 +3741,23 @@ ApplicationWindow {
                     variant: "text"
                     implicitWidth: 32
                     onClicked: brushPackPopup.close()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: "Grupo:"
+                    color: m3.onSurfaceVariant
+                    font.pixelSize: root.uiFontXs
+                }
+                M3TextField {
+                    id: importPackGroupField
+                    Layout.fillWidth: true
+                    implicitHeight: root.uiBtnSmH
+                    text: canvas.pendingImportGroup
+                    placeholderText: "Nombre del grupo destino..."
                 }
             }
 
@@ -3454,7 +3801,7 @@ ApplicationWindow {
                         M3Button {
                             text: "Añadir"
                             variant: "tonal"
-                            onClicked: canvas.importFromPendingBatch(modelData.index)
+                            onClicked: canvas.importFromPendingBatch(modelData.index, importPackGroupField.text)
                         }
                     }
                 }
@@ -3474,7 +3821,7 @@ ApplicationWindow {
                     variant: "filled"
                     radiusPx: 18
                     onClicked: {
-                        canvas.importAllPendingBatch()
+                        canvas.importAllPendingBatch(importPackGroupField.text)
                         brushPackPopup.close()
                     }
                 }

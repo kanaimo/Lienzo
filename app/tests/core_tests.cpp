@@ -1,9 +1,11 @@
 #include "brush/BrushEngine.hpp"
 #include "brush/BrushImporter.hpp"
+#include "core/ColorSpace.hpp"
 #include "document/CanvasDocument.hpp"
 #include "geometry/RulerSystem.hpp"
 #include "input/InputNormalizer.hpp"
 #include "io/ImageExchange.hpp"
+#include "surface/MaterialInteraction.hpp"
 #include "surface/SurfaceSystem.hpp"
 
 #include "miniz.h"
@@ -1396,6 +1398,564 @@ int main() {
         }
 
         std::cout << "[OK] Fase E: poros blancos vivos, cierre dual final y opacidad retroactiva por pixel" << std::endl;
+    }
+
+    // 18. Pruebas Plan A: sensores/bindings precompilados operativos, política de superficie,
+    //     reporte honesto de 5 estados y preservación de procedencia/recursos en .tpl
+    {
+        // 18a. Capacidades declaradas vs ejecución real
+        const BackendCapabilities bc = BrushEngine::nativeRasterCapabilities();
+        TEST_CHECK(bc.supportsSensor(DynamicSensor::DistanceTraveled));
+        TEST_CHECK(bc.supportsSensor(DynamicSensor::ElapsedTime));
+        TEST_CHECK(bc.supportsSensor(DynamicSensor::Fade));
+        TEST_CHECK(bc.supportsSensor(DynamicSensor::PenRotation));
+        TEST_CHECK(bc.supportsTarget(DynamicTarget::Size));
+        TEST_CHECK(bc.supportsTarget(DynamicTarget::Spacing));
+        TEST_CHECK(bc.supportsTarget(DynamicTarget::TextureDepth));
+        TEST_CHECK(!bc.supportsTarget(DynamicTarget::Color));
+        TEST_CHECK(!bc.supportsTarget(DynamicTarget::Mix));
+        TEST_CHECK(!bc.supportsRgbaTips);
+
+        // 18b. DistanceTraveled -> Size (el final del trazo es más ancho que el inicio)
+        {
+            TiledLayerSurface surf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "plan_a_dist";
+            p.name = "Plan A Distance";
+            p.baseSizePx = 12.0;
+            p.spacingRatio = 0.08;
+            p.hardness = 1.0;
+            p.opacity = 1.0;
+            p.flow = 1.0;
+            p.pressureToSize.enabled = false;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            DynamicBinding db{};
+            db.sensor = DynamicSensor::DistanceTraveled;
+            db.target = DynamicTarget::Size;
+            db.combine = DynamicCombineOp::Multiply;
+            db.curve.minIn = 0.0;
+            db.curve.maxIn = 120.0;
+            db.curve.minOut = 0.5;
+            db.curve.maxOut = 3.0;
+            p.dynamicBindings.push_back(db);
+            eng.setPreset(p);
+
+            NormalizedInputSample s0{}; s0.docX = 40.0; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+            NormalizedInputSample s1{}; s1.docX = 160.0; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 50000;
+            eng.beginStroke(surf, s0);
+            eng.continueStroke(surf, s1);
+            eng.endStroke(surf, 1);
+            const std::uint8_t* px = surf.tilePixels(0, 0);
+            auto colHeight = [&](int x) -> int {
+                int h = 0;
+                for (int y = 0; y < kTileSize; ++y) {
+                    if (px[(y * kTileSize + x) * 4 + 3] > 20) ++h;
+                }
+                return h;
+            };
+            TEST_CHECK(colHeight(155) > colHeight(45) + 12);
+        }
+
+        // 18c. Fade -> Opacity (los últimos dabs se desvanecen)
+        {
+            TiledLayerSurface surf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "plan_a_fade";
+            p.name = "Plan A Fade";
+            p.baseSizePx = 14.0;
+            p.spacingRatio = 1.2;
+            p.hardness = 1.0;
+            p.opacity = 1.0;
+            p.flow = 1.0;
+            p.pressureToSize.enabled = false;
+            p.tipKind = TipKind::ProceduralCircle;
+            p.color = ColorRGBA8{20, 20, 20, 255};
+            DynamicBinding db{};
+            db.sensor = DynamicSensor::Fade;
+            db.target = DynamicTarget::Opacity;
+            db.combine = DynamicCombineOp::Multiply;
+            db.curve.minIn = 0.0;
+            db.curve.maxIn = 5.0;
+            db.curve.minOut = 1.0;
+            db.curve.maxOut = 0.1;
+            p.dynamicBindings.push_back(db);
+            eng.setPreset(p);
+
+            NormalizedInputSample s0{}; s0.docX = 30.0; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+            NormalizedInputSample s1{}; s1.docX = 160.0; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 50000;
+            eng.beginStroke(surf, s0);
+            eng.continueStroke(surf, s1);
+            eng.endStroke(surf, 1);
+            const std::uint8_t* px = surf.tilePixels(0, 0);
+            const int startA = px[(128 * kTileSize + 30) * 4 + 3];
+            int endA = 0;
+            for (int x = 120; x <= 160; ++x) {
+                endA = std::max<int>(endA, px[(128 * kTileSize + x) * 4 + 3]);
+            }
+            TEST_CHECK(startA > 200);
+            TEST_CHECK(endA > 5 && endA < 100);
+        }
+
+        // 18d. DocumentSupportMode::IgnoreDocument evita que el papel del lienzo module el pincel
+        {
+            SurfaceSystem surfSys;
+            auto drawWithPolicy = [&](DocumentSupportMode mode) -> std::uint64_t {
+                TiledLayerSurface surf(1, 1);
+                BrushEngine eng;
+                BrushPreset p{};
+                p.id = "plan_a_surf";
+                p.name = "Plan A Surface";
+                p.baseSizePx = 36.0;
+                p.spacingRatio = 0.08;
+                p.hardness = 1.0;
+                p.opacity = 1.0;
+                p.flow = 0.90;
+                p.hasPaperGrain = true;
+                p.canvasAbsorption = 1.0;
+                p.grainStrength = 1.0;
+                p.surfaceConfig.documentSupport = mode;
+                p.color = ColorRGBA8{20, 20, 20, 255};
+                eng.setPreset(p);
+                eng.setPaperSurface(&surfSys, PaperSurfaceType::ColdPressWatercolor, 1.0, 1.0, 1.5, 0.0);
+                NormalizedInputSample s0{}; s0.docX = 60.0; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+                NormalizedInputSample s1{}; s1.docX = 160.0; s1.docY = 128.0; s1.pressure = 1.0; s1.timestampUs = 20000;
+                eng.beginStroke(surf, s0);
+                eng.continueStroke(surf, s1);
+                eng.endStroke(surf, 1);
+                const std::uint8_t* px = surf.tilePixels(0, 0);
+                std::uint64_t sum = 0;
+                for (int y = 118; y <= 138; ++y) {
+                    for (int x = 70; x <= 150; ++x) {
+                        sum += px[(y * kTileSize + x) * 4 + 3];
+                    }
+                }
+                return sum;
+            };
+            const std::uint64_t ignoreSum = drawWithPolicy(DocumentSupportMode::IgnoreDocument);
+            const std::uint64_t followSum = drawWithPolicy(DocumentSupportMode::FollowDocument);
+            TEST_CHECK(ignoreSum > followSum);
+        }
+
+        // 18e. Auditoría honesta: targets Color/Mix y puntas RGBA se marcan Unsupported
+        {
+            BrushPreset p{};
+            p.id = "plan_a_audit";
+            p.name = "Audit";
+            DynamicBinding cb{};
+            cb.sensor = DynamicSensor::Pressure;
+            cb.target = DynamicTarget::Color;
+            p.dynamicBindings.push_back(cb);
+            DynamicBinding mb{};
+            mb.sensor = DynamicSensor::Velocity;
+            mb.target = DynamicTarget::Mix;
+            p.dynamicBindings.push_back(mb);
+            auto rblob = std::make_shared<BrushResourceBlob>();
+            rblob->format = ResourceFormat::Rgba8;
+            rblob->width = 64;
+            rblob->height = 64;
+            p.originalPrimaryTipResource = rblob;
+
+            InputCapabilities ic{};
+            ic.hasPressure = true;
+            const PresetCompatibilityReport rep = BrushEngine::buildCompatibilityReport(p, ic);
+            int unsupportedCount = 0;
+            bool sawColor = false, sawMix = false, sawRgba = false;
+            for (const auto& e : rep.entries) {
+                if (e.status == ParamStatus::Unsupported) ++unsupportedCount;
+                if (e.key == "Pressure->Color" && e.status == ParamStatus::Unsupported) sawColor = true;
+                if (e.key == "Velocity->Mix" && e.status == ParamStatus::Unsupported) sawMix = true;
+                if (e.key == "primaryTipColorChannels" && e.status == ParamStatus::Unsupported) sawRgba = true;
+            }
+            TEST_CHECK(unsupportedCount >= 3 && sawColor && sawMix && sawRgba);
+        }
+
+        std::cout << "[OK] Plan A: bindings precompilados operativos, politica de superficie y reporte honesto de 5 estados" << std::endl;
+    }
+
+    // 19. Pruebas Fase 1 + Plan B: invariancia de muestreo, fórmulas exactas, sin truncamiento >512 dabs,
+    //     acumulación de opacidad/flujo, azar determinista, azimuth unificado y smudge rotado
+    {
+        // 19a. Azimuth unificado con atan2(tiltY, tiltX)
+        {
+            InputNormalizer norm;
+            RawInputSample raw{};
+            raw.source = InputSource::Synthetic_Bench;
+            raw.phase = InputPhase::Down;
+            raw.pressure = 0.8;
+            raw.tiltXDeg = 30.0;
+            raw.tiltYDeg = 0.0;
+            const auto outX = norm.normalize(raw, 10.0, 10.0);
+            TEST_CHECK(outX.azimuthDeg.has_value() && std::abs(*outX.azimuthDeg - 0.0) < 0.01);
+            raw.tiltXDeg = 0.0;
+            raw.tiltYDeg = 30.0;
+            const auto outY = norm.normalize(raw, 10.0, 10.0);
+            TEST_CHECK(outY.azimuthDeg.has_value() && std::abs(*outY.azimuthDeg - 90.0) < 0.01);
+        }
+
+        // 19b. Invariancia de frecuencia en línea recta (1 segmento vs 50 segmentos) y cero dabs perdidos (>600)
+        {
+            auto runLine = [](int segs, double baseSize, double spacing, int& outDabs) -> std::uint64_t {
+                const int tilesX = 4;
+                TiledLayerSurface surf(tilesX, 1);
+                BrushEngine eng;
+                BrushPreset p{};
+                p.id = "pb_freq";
+                p.name = "Freq";
+                p.baseSizePx = baseSize;
+                p.spacingRatio = spacing;
+                p.hardness = 1.0;
+                p.opacity = 1.0;
+                p.flow = 1.0;
+                p.pressureToSize.enabled = false;
+                p.tipKind = TipKind::ProceduralCircle;
+                p.color = ColorRGBA8{20, 20, 20, 255};
+                eng.setPreset(p);
+
+                const double xStart = 20.0;
+                const double xEnd = 900.0;
+                NormalizedInputSample s0{}; s0.docX = xStart; s0.docY = 128.0; s0.pressure = 1.0; s0.timestampUs = 0;
+                eng.beginStroke(surf, s0);
+                for (int i = 1; i <= segs; ++i) {
+                    const double t = static_cast<double>(i) / static_cast<double>(segs);
+                    NormalizedInputSample si{};
+                    si.docX = xStart + (xEnd - xStart) * t;
+                    si.docY = 128.0;
+                    si.pressure = 1.0;
+                    si.timestampUs = static_cast<std::int64_t>(t * 100000.0);
+                    eng.continueStroke(surf, si);
+                }
+                const auto tel = eng.endStroke(surf, 1);
+                outDabs = tel.dabsEmitted;
+                return surf.computeContentHash();
+            };
+
+            int dabs1 = 0, dabs50 = 0;
+            const auto h1 = runLine(1, 20.0, 0.25, dabs1);
+            const auto h50 = runLine(50, 20.0, 0.25, dabs50);
+            TEST_CHECK(dabs1 == dabs50);
+            TEST_CHECK(h1 == h50);
+
+            int dabsLong = 0;
+            (void)runLine(1, 4.0, 0.125, dabsLong); // step = 0.5 -> ~1761 dabs en un solo segmento
+            TEST_CHECK(dabsLong > 1500);
+        }
+
+        // 19c. Sin suelo 0.45 en tipGrainStrength==0 y sin fallback FineBristol cuando PaperSurfaceType::None
+        {
+            SurfaceSystem surfSys;
+            auto alphaSumWithGrain = [&](double ownStr, PaperSurfaceType pt) -> std::uint64_t {
+                TiledLayerSurface surf(1, 1);
+                BrushEngine eng;
+                BrushPreset p{};
+                p.id = "pb_grain";
+                p.name = "Grain";
+                p.baseSizePx = 32.0;
+                p.spacingRatio = 0.15;
+                p.hardness = 1.0;
+                p.opacity = 1.0;
+                p.flow = 1.0;
+                p.hasPaperGrain = true;
+                p.canvasAbsorption = 1.0;
+                p.grainStrength = 1.0;
+                p.tipGrainStrength = ownStr;
+                p.customGrainWidth = 4;
+                p.customGrainHeight = 4;
+                p.customGrainAlpha.assign(16, 0.0f); // textura completamente negra (0)
+                p.textureBlendMode = TextureBlendMode::Multiply;
+                p.textureDepth = 1.0;
+                p.color = ColorRGBA8{20, 20, 20, 255};
+                eng.setPreset(p);
+                eng.setPaperSurface(&surfSys, pt, 1.0, 1.0, 1.0, 0.0);
+
+                NormalizedInputSample s0{}; s0.docX = 128.0; s0.docY = 128.0; s0.pressure = 1.0;
+                eng.beginStroke(surf, s0);
+                eng.endStroke(surf, 1);
+                const std::uint8_t* px = surf.tilePixels(0, 0);
+                std::uint64_t sum = 0;
+                for (std::size_t i = 0; i < kTilePixelCount; ++i) sum += px[i * 4 + 3];
+                return sum;
+            };
+            const std::uint64_t cleanSum = alphaSumWithGrain(0.0, PaperSurfaceType::None);
+            const std::uint64_t zeroTexSum = alphaSumWithGrain(1.0, PaperSurfaceType::None);
+            const std::uint64_t bristolSum = alphaSumWithGrain(0.0, PaperSurfaceType::FineBristol);
+            TEST_CHECK(cleanSum > 100000);
+            TEST_CHECK(zeroTexSum == 0);
+            TEST_CHECK(cleanSum > bristolSum);
+        }
+
+        // 19d. Acumulación de opacidad (un trazo respeta techo) vs flujo (múltiples dabs acumulan)
+        {
+            TiledLayerSurface surfOp(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "pb_op";
+            p.name = "Op";
+            p.baseSizePx = 30.0;
+            p.spacingRatio = 0.08;
+            p.hardness = 1.0;
+            p.opacity = 0.5;
+            p.flow = 1.0;
+            p.pressureToSize.enabled = false;
+            p.color = ColorRGBA8{10, 10, 10, 255};
+            eng.setPreset(p);
+            NormalizedInputSample s0{}; s0.docX = 80.0; s0.docY = 128.0; s0.pressure = 1.0;
+            NormalizedInputSample s1{}; s1.docX = 140.0; s1.docY = 128.0; s1.pressure = 1.0;
+            eng.beginStroke(surfOp, s0);
+            eng.continueStroke(surfOp, s1);
+            eng.endStroke(surfOp, 1);
+            const int singleA = surfOp.tilePixels(0, 0)[(128 * kTileSize + 110) * 4 + 3];
+            TEST_CHECK(singleA >= 126 && singleA <= 130);
+
+            // Segundo trazo sobre el mismo píxel debe superar el techo del primero (~191)
+            eng.beginStroke(surfOp, s0);
+            eng.continueStroke(surfOp, s1);
+            eng.endStroke(surfOp, 1);
+            const int doubleA = surfOp.tilePixels(0, 0)[(128 * kTileSize + 110) * 4 + 3];
+            TEST_CHECK(doubleA > 180 && doubleA < 205);
+
+            // Flujo bajo con solape acumula dentro de un único trazo
+            TiledLayerSurface surfFl1(1, 1), surfFl2(1, 1);
+            p.opacity = 1.0;
+            p.flow = 0.2;
+            p.spacingRatio = 1.5;
+            eng.setPreset(p);
+            eng.beginStroke(surfFl1, s0);
+            eng.endStroke(surfFl1, 1);
+            p.spacingRatio = 0.05;
+            eng.setPreset(p);
+            eng.beginStroke(surfFl2, s0);
+            eng.continueStroke(surfFl2, s1);
+            eng.endStroke(surfFl2, 1);
+            const int a1 = surfFl1.tilePixels(0, 0)[(128 * kTileSize + 80) * 4 + 3];
+            const int a2 = surfFl2.tilePixels(0, 0)[(128 * kTileSize + 95) * 4 + 3];
+            TEST_CHECK(a1 >= 49 && a1 <= 53);
+            TEST_CHECK(a2 > 180);
+        }
+
+        // 19e. SmudgeMix con punta CustomBitmap rectangular rotada preserva esquinas
+        {
+            TiledLayerSurface surf(1, 1);
+            BrushEngine eng;
+            BrushPreset p{};
+            p.id = "pb_smudge_rot";
+            p.name = "SmudgeRot";
+            p.family = BrushFamily::SmudgeMix;
+            p.tipKind = TipKind::CustomBitmap;
+            p.customTipWidth = 32;
+            p.customTipHeight = 32;
+            p.customTipAlpha.assign(32 * 32, 1.0f);
+            p.baseSizePx = 60.0;
+            p.aspectRatio = 1.0;
+            p.angleDeg = 45.0;
+            p.opacity = 1.0;
+            p.flow = 1.0;
+            p.colorRate = 1.0;
+            p.smudgeLength = 0.0;
+            p.color = ColorRGBA8{200, 40, 40, 255};
+            eng.setPreset(p);
+            NormalizedInputSample s0{}; s0.docX = 128.0; s0.docY = 128.0; s0.pressure = 1.0;
+            eng.beginStroke(surf, s0);
+            eng.endStroke(surf, 1);
+            // A 45°, el vértice superior está en (128, 128 - 30*sqrt(2)) ≈ (128, 86), fuera del círculo de radio 30 (98)
+            const int cornerA = surf.tilePixels(0, 0)[(90 * kTileSize + 128) * 4 + 3];
+            TEST_CHECK(cornerA > 200);
+        }
+
+        // 19f. Reproducibilidad estricta con semilla fija y dispersión
+        {
+            auto runSeeded = [](std::uint64_t seed) -> std::uint64_t {
+                TiledLayerSurface surf(1, 1);
+                BrushEngine eng;
+                BrushPreset p{};
+                p.id = "pb_seed";
+                p.name = "Seed";
+                p.seed = seed;
+                p.baseSizePx = 22.0;
+                p.spacingRatio = 0.22;
+                p.scatterRatio = 0.85;
+                p.scatterBothAxes = true;
+                p.rotationJitter = 0.7;
+                p.sizeJitter = 0.4;
+                p.opacityJitter = 0.35;
+                p.tipKind = TipKind::BitmapChalk;
+                p.color = ColorRGBA8{30, 50, 90, 255};
+                eng.setPreset(p);
+                NormalizedInputSample s0{}; s0.docX = 60.0; s0.docY = 128.0; s0.pressure = 0.8;
+                NormalizedInputSample s1{}; s1.docX = 190.0; s1.docY = 128.0; s1.pressure = 0.8;
+                eng.beginStroke(surf, s0);
+                eng.continueStroke(surf, s1);
+                eng.endStroke(surf, 1);
+                return surf.computeContentHash();
+            };
+            TEST_CHECK(runSeeded(123456789ULL) == runSeeded(123456789ULL));
+            TEST_CHECK(runSeeded(123456789ULL) != runSeeded(987654321ULL));
+        }
+
+        std::cout << "[OK] Fase 1 + Plan B: azimuth, espaciado invariante, >1500 dabs sin recorte, grano, opacidad/flujo, smudge rotado y RNG determinista" << std::endl;
+    }
+
+    // 20. Pruebas Plan C: precisión color/RGBA16F, 10 modos de capa, superficies avanzadas, costuras y materiales
+    {
+        // 20a. Round-trip sRGB <-> Linear <-> RGBA16F y los 10 modos de mezcla W3C/PS
+        {
+            for (int v = 0; v <= 255; v += 15) {
+                const auto u = static_cast<std::uint8_t>(v);
+                const auto h = color::ColorRGBA16F::fromSrgb8(ColorRGBA8{u, u, u, 255});
+                const auto out = h.toSrgb8();
+                TEST_CHECK(std::abs(static_cast<int>(out.r) - v) <= 1);
+            }
+            // Validar fórmulas clave de blendChannel
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::Multiply, 0.5f, 0.5f) - 0.25f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::Screen, 0.5f, 0.5f) - 0.75f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::Overlay, 0.25f, 0.5f) - 0.25f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::Overlay, 0.75f, 0.5f) - 0.75f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::Darken, 0.3f, 0.7f) - 0.3f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::Lighten, 0.3f, 0.7f) - 0.7f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::ColorDodge, 0.0f, 1.0f) - 0.0f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::ColorBurn, 1.0f, 0.0f) - 1.0f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::LinearBurn, 0.3f, 0.5f) - 0.0f) < 1e-4f);
+            TEST_CHECK(std::abs(color::blendChannel(BlendMode::LinearBurn, 0.8f, 0.7f) - 0.5f) < 1e-4f);
+
+            // sRGB vs Linear difieren en tonos medios al mezclar 50% rojo + verde
+            std::uint8_t pxSrgb[4] = {255, 0, 0, 255};
+            std::uint8_t pxLin[4] = {255, 0, 0, 255};
+            color::compositeLayerRgba8(BlendMode::Normal, pxSrgb, 0.0f, 255.0f, 0.0f, 0.5f, false);
+            color::compositeLayerRgba8(BlendMode::Normal, pxLin, 0.0f, 255.0f, 0.0f, 0.5f, true);
+            TEST_CHECK(pxLin[0] > pxSrgb[0] + 40);
+            TEST_CHECK(pxLin[1] > pxSrgb[1] + 40);
+
+            // Transparencia Porter-Duff correcta (no fuerza alfa 255 sobre destino transparente)
+            std::uint8_t pxTrans[4] = {0, 0, 0, 0};
+            color::compositeLayerRgba8(BlendMode::Normal, pxTrans, 100.0f, 150.0f, 200.0f, 0.5f, false);
+            TEST_CHECK(pxTrans[3] >= 126 && pxTrans[3] <= 129);
+        }
+
+        // 20b. SurfaceSystem: RoughPaper, rotación, offset, inversión, textura personalizada y mipmaps
+        {
+            SurfaceSystem ss;
+            SurfaceParams p{};
+            p.type = PaperSurfaceType::RoughPaper;
+            p.scale = 1.0;
+            p.strength = 0.85;
+            const float h0 = ss.sampleCalibratedHeight(p, 40.0, 50.0);
+            p.invert = true;
+            const float hInv = ss.sampleCalibratedHeight(p, 40.0, 50.0);
+            TEST_CHECK(std::abs((h0 + hInv) - 1.0f) < 0.01f);
+
+            p.invert = false;
+            p.offsetX = 17.5;
+            const float hOff = ss.sampleCalibratedHeight(p, 57.5, 50.0);
+            TEST_CHECK(std::abs(h0 - hOff) < 0.01f);
+
+            // Custom seamless texture + mip pyramid
+            std::vector<float> custom(32 * 32, 0.0f);
+            for (int y = 0; y < 32; ++y) {
+                for (int x = 0; x < 32; ++x) {
+                    custom[static_cast<std::size_t>(y * 32 + x)] = ((x + y) % 2 == 0) ? 1.0f : 0.0f;
+                }
+            }
+            TEST_CHECK(ss.setCustomTexture(32, 32, custom, "Checker32", true));
+            TEST_CHECK(ss.hasCustomTexture());
+            SurfaceParams cp{};
+            cp.type = PaperSurfaceType::CustomTexture;
+            cp.scale = 0.25; // comprime -> usa nivel mip (reduce aliasing)
+            const float hLow = ss.sampleHeight(cp, 10.0, 10.0, 1.0, 1.0);
+            TEST_CHECK(hLow >= 0.0f && hLow <= 1.0f);
+        }
+
+        // 20c. Interacción material-soporte: Grafito, Tiza, Tinta vs absorción y costura entre tiles
+        {
+            SurfaceSystem ss;
+            auto makePreset = [](const char* id, BrushFamily fam, TipKind tip, const char* matId, DocumentSupportMode mode) {
+                BrushPreset p{};
+                p.id = id;
+                p.name = id;
+                p.family = fam;
+                p.tipKind = tip;
+                p.baseSizePx = 28.0;
+                p.spacingRatio = 0.14;
+                p.opacity = 0.90;
+                p.flow = 0.45;
+                p.hardness = 0.85;
+                p.hasPaperGrain = true;
+                p.canvasAbsorption = 1.0;
+                p.grainStrength = 0.85;
+                p.pressureToSize.enabled = false;
+                p.pressureToFlow.enabled = false;
+                p.surfaceConfig.materialId = matId;
+                p.surfaceConfig.documentSupport = mode;
+                p.color = ColorRGBA8{25, 25, 25, 255};
+                return p;
+            };
+
+            auto strokeStats = [&](BrushPreset p, const SurfaceParams& sp, int passes, double y = 128.0) -> double {
+                TiledLayerSurface surf(2, 1);
+                BrushEngine eng;
+                eng.setPreset(p);
+                eng.setPaperSurfaceParams(&ss, sp);
+                for (int pass = 0; pass < passes; ++pass) {
+                    NormalizedInputSample s0{}; s0.docX = 180.0; s0.docY = y; s0.pressure = 0.55;
+                    NormalizedInputSample s1{}; s1.docX = 330.0; s1.docY = y; s1.pressure = 0.55;
+                    eng.beginStroke(surf, s0);
+                    eng.continueStroke(surf, s1);
+                    eng.endStroke(surf, 1);
+                }
+                double sumA = 0.0;
+                int count = 0;
+                for (int x = 190; x <= 320; ++x) {
+                    const int tc = x / kTileSize;
+                    const int lx = x % kTileSize;
+                    const std::uint8_t* t = surf.tilePixels(tc, 0);
+                    if (!t) continue;
+                    sumA += t[(static_cast<std::size_t>(y) * kTileSize + lx) * 4 + 3];
+                    ++count;
+                }
+                return count > 0 ? (sumA / count) : 0.0;
+            };
+
+            SurfaceParams smoothP{};
+            smoothP.type = PaperSurfaceType::None;
+            SurfaceParams roughP{};
+            roughP.type = PaperSurfaceType::RoughPaper;
+            roughP.strength = 0.90;
+            roughP.roughness = 0.95;
+            roughP.porosity = 0.85;
+            roughP.absorption = 0.85;
+
+            const auto gPreset = makePreset("g", BrushFamily::TexturedPencil, TipKind::BitmapGraphite, "graphite", DocumentSupportMode::ModulateByDocument);
+            const double gSmooth = strokeStats(gPreset, smoothP, 1);
+            const double gRough1 = strokeStats(gPreset, roughP, 1);
+            const double gRough3 = strokeStats(gPreset, roughP, 3);
+            TEST_CHECK(gRough1 < gSmooth);
+            TEST_CHECK(gRough3 > gRough1);
+
+            const auto igPreset = makePreset("ig", BrushFamily::TexturedPencil, TipKind::BitmapGraphite, "graphite", DocumentSupportMode::IgnoreDocument);
+            TEST_CHECK(std::abs(strokeStats(igPreset, smoothP, 1) - strokeStats(igPreset, roughP, 1)) < 0.01);
+
+            // Rolling grain determinista
+            auto rollHash = [&]() -> std::uint64_t {
+                TiledLayerSurface surf(1, 1);
+                BrushEngine eng;
+                auto rp = makePreset("roll", BrushFamily::TexturedPencil, TipKind::ProceduralCircle, "default", DocumentSupportMode::IgnoreDocument);
+                rp.grainMode = GrainMode::Rolling;
+                rp.surfaceConfig.materialAnchor = SurfaceAnchorMode::Rolling;
+                rp.tipGrainStrength = 0.85;
+                rp.seed = 42;
+                eng.setPreset(rp);
+                NormalizedInputSample s0{}; s0.docX = 40.0; s0.docY = 128.0; s0.pressure = 0.8;
+                NormalizedInputSample s1{}; s1.docX = 210.0; s1.docY = 128.0; s1.pressure = 0.8;
+                eng.beginStroke(surf, s0);
+                eng.continueStroke(surf, s1);
+                eng.endStroke(surf, 1);
+                return surf.computeContentHash();
+            };
+            TEST_CHECK(rollHash() == rollHash());
+        }
+
+        std::cout << "[OK] Plan C: color/RGBA16F, 10 modos de capa, superficies avanzadas, perfiles de material y Rolling continuo" << std::endl;
     }
 
     std::cout << "=== Todas las pruebas del nucleo aprobadas ===" << std::endl;

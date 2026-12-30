@@ -16,7 +16,7 @@ enum class LayerKind {
 };
 
 struct DocumentMetadata {
-    int schemaVersion = 2;
+    int schemaVersion = 3;
     std::string docUuid = "studio-doc-v1";
     std::string name = "Sin titulo";
     int logicalWidthPx = 2048;
@@ -24,6 +24,7 @@ struct DocumentMetadata {
     int tileSize = kTileSize;
     PixelFormat pixelFormat = PixelFormat::RGBA8;
     std::string colorProfile = "sRGB";
+    std::string workingColorSpace = "sRGB";
     double fps = 12.0;
     int frameCount = 1;
     std::string paperSurface = "None";
@@ -31,6 +32,16 @@ struct DocumentMetadata {
     double paperGrainStrength = 0.65;
     double paperContrast = 1.0;
     double paperBrightness = 0.0;
+    double paperRotationDeg = 0.0;
+    double paperOffsetX = 0.0;
+    double paperOffsetY = 0.0;
+    bool paperInvert = false;
+    double paperPorosity = 0.5;
+    double paperAbsorption = 0.5;
+    double paperRoughness = 0.5;
+    int customSurfaceWidth = 0;
+    int customSurfaceHeight = 0;
+    std::string customSurfaceName;
 };
 
 struct LayerNode {

@@ -41,6 +41,16 @@ public:
     bool writeMetadata(const DocumentMetadata& meta);
     bool readMetadata(DocumentMetadata& outMeta) const;
 
+    bool saveCustomSurface(int width,
+                           int height,
+                           const std::string& name,
+                           const std::vector<float>& grayscale01);
+    bool loadCustomSurface(int& outWidth,
+                           int& outHeight,
+                           std::string& outName,
+                           std::vector<float>& outGrayscale01) const;
+    bool clearCustomSurface();
+
     bool saveLayerTreeAndCels(const std::vector<LayerNode>& layers,
                               const std::vector<FrameCel>& cels);
     bool loadLayerTreeAndCels(std::vector<LayerNode>& outLayers,

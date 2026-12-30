@@ -18,10 +18,30 @@ inline const char* toString(PixelFormat f) noexcept {
     return (f == PixelFormat::RGBA16F) ? "RGBA16F" : "RGBA8";
 }
 
+enum class WorkingColorSpace {
+    sRGB = 0,
+    Linear = 1
+};
+
+inline const char* toString(WorkingColorSpace cs) noexcept {
+    return (cs == WorkingColorSpace::Linear) ? "Linear" : "sRGB";
+}
+
+inline WorkingColorSpace workingColorSpaceFromString(const std::string& s) noexcept {
+    return (s == "Linear" || s == "linear") ? WorkingColorSpace::Linear : WorkingColorSpace::sRGB;
+}
+
 enum class BlendMode {
     Normal = 0,
     Multiply = 1,
-    Add = 2
+    Add = 2,
+    Screen = 3,
+    Overlay = 4,
+    Darken = 5,
+    Lighten = 6,
+    ColorDodge = 7,
+    ColorBurn = 8,
+    LinearBurn = 9
 };
 
 inline const char* toString(BlendMode m) noexcept {
@@ -29,6 +49,13 @@ inline const char* toString(BlendMode m) noexcept {
         case BlendMode::Normal: return "Normal";
         case BlendMode::Multiply: return "Multiply";
         case BlendMode::Add: return "Add";
+        case BlendMode::Screen: return "Screen";
+        case BlendMode::Overlay: return "Overlay";
+        case BlendMode::Darken: return "Darken";
+        case BlendMode::Lighten: return "Lighten";
+        case BlendMode::ColorDodge: return "ColorDodge";
+        case BlendMode::ColorBurn: return "ColorBurn";
+        case BlendMode::LinearBurn: return "LinearBurn";
         default: return "Normal";
     }
 }
@@ -36,6 +63,13 @@ inline const char* toString(BlendMode m) noexcept {
 inline BlendMode blendModeFromString(const std::string& s) noexcept {
     if (s == "Multiply") return BlendMode::Multiply;
     if (s == "Add") return BlendMode::Add;
+    if (s == "Screen") return BlendMode::Screen;
+    if (s == "Overlay") return BlendMode::Overlay;
+    if (s == "Darken") return BlendMode::Darken;
+    if (s == "Lighten") return BlendMode::Lighten;
+    if (s == "ColorDodge") return BlendMode::ColorDodge;
+    if (s == "ColorBurn") return BlendMode::ColorBurn;
+    if (s == "LinearBurn") return BlendMode::LinearBurn;
     return BlendMode::Normal;
 }
 

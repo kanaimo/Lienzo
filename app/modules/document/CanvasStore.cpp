@@ -66,7 +66,30 @@ bool CanvasStore::initSchema() {
             paper_grain_scale REAL NOT NULL DEFAULT 1.0,
             paper_grain_strength REAL NOT NULL DEFAULT 0.65,
             paper_contrast REAL NOT NULL DEFAULT 1.0,
-            paper_brightness REAL NOT NULL DEFAULT 0.0
+            paper_brightness REAL NOT NULL DEFAULT 0.0,
+            working_color_space TEXT NOT NULL DEFAULT 'sRGB',
+            paper_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            paper_offset_x REAL NOT NULL DEFAULT 0.0,
+            paper_offset_y REAL NOT NULL DEFAULT 0.0,
+            paper_invert INTEGER NOT NULL DEFAULT 0,
+            paper_porosity REAL NOT NULL DEFAULT 0.5,
+            paper_absorption REAL NOT NULL DEFAULT 0.5,
+            paper_roughness REAL NOT NULL DEFAULT 0.5,
+            custom_surface_width INTEGER NOT NULL DEFAULT 0,
+            custom_surface_height INTEGER NOT NULL DEFAULT 0,
+            custom_surface_name TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS surface_assets (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            name TEXT NOT NULL,
+            width INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            raw_size INTEGER NOT NULL,
+            compressed_size INTEGER NOT NULL,
+            block_hash INTEGER NOT NULL,
+            codec TEXT NOT NULL,
+            data BLOB NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS layers (
@@ -122,7 +145,7 @@ bool CanvasStore::initSchema() {
         return false;
     }
 
-    // Migraciones seguras para archivos .canvas previos
+    // Migraciones seguras para archivos .canvas previos (esquemas v1 -> v2 -> v3)
     sqlite3_exec(m_db, "ALTER TABLE layers ADD COLUMN clipping_mask INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE layers ADD COLUMN expanded INTEGER NOT NULL DEFAULT 1;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE layers ADD COLUMN hold_frames INTEGER NOT NULL DEFAULT 1;", nullptr, nullptr, nullptr);
@@ -131,6 +154,17 @@ bool CanvasStore::initSchema() {
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_grain_strength REAL NOT NULL DEFAULT 0.65;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_contrast REAL NOT NULL DEFAULT 1.0;", nullptr, nullptr, nullptr);
     sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_brightness REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN working_color_space TEXT NOT NULL DEFAULT 'sRGB';", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_rotation_deg REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_offset_x REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_offset_y REAL NOT NULL DEFAULT 0.0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_invert INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_porosity REAL NOT NULL DEFAULT 0.5;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_absorption REAL NOT NULL DEFAULT 0.5;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN paper_roughness REAL NOT NULL DEFAULT 0.5;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_width INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_height INTEGER NOT NULL DEFAULT 0;", nullptr, nullptr, nullptr);
+    sqlite3_exec(m_db, "ALTER TABLE doc_meta ADD COLUMN custom_surface_name TEXT NOT NULL DEFAULT '';", nullptr, nullptr, nullptr);
     return true;
 }
 
@@ -138,14 +172,18 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
     if (!m_db) return false;
     const char* sql = R"SQL(
         INSERT OR REPLACE INTO doc_meta
-        (id, schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count, paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        (id, schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count,
+         paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness,
+         working_color_space, paper_rotation_deg, paper_offset_x, paper_offset_y, paper_invert,
+         paper_porosity, paper_absorption, paper_roughness,
+         custom_surface_width, custom_surface_height, custom_surface_name)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     )SQL";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
 
     const std::string fmtStr = toString(meta.pixelFormat);
-    sqlite3_bind_int(stmt, 1, meta.schemaVersion);
+    sqlite3_bind_int(stmt, 1, std::max(3, meta.schemaVersion));
     sqlite3_bind_text(stmt, 2, meta.docUuid.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 3, meta.name.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(stmt, 4, meta.logicalWidthPx);
@@ -160,6 +198,17 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
     sqlite3_bind_double(stmt, 13, meta.paperGrainStrength);
     sqlite3_bind_double(stmt, 14, meta.paperContrast);
     sqlite3_bind_double(stmt, 15, meta.paperBrightness);
+    sqlite3_bind_text(stmt, 16, meta.workingColorSpace.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_double(stmt, 17, meta.paperRotationDeg);
+    sqlite3_bind_double(stmt, 18, meta.paperOffsetX);
+    sqlite3_bind_double(stmt, 19, meta.paperOffsetY);
+    sqlite3_bind_int(stmt, 20, meta.paperInvert ? 1 : 0);
+    sqlite3_bind_double(stmt, 21, meta.paperPorosity);
+    sqlite3_bind_double(stmt, 22, meta.paperAbsorption);
+    sqlite3_bind_double(stmt, 23, meta.paperRoughness);
+    sqlite3_bind_int(stmt, 24, meta.customSurfaceWidth);
+    sqlite3_bind_int(stmt, 25, meta.customSurfaceHeight);
+    sqlite3_bind_text(stmt, 26, meta.customSurfaceName.c_str(), -1, SQLITE_TRANSIENT);
 
     const bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
     sqlite3_finalize(stmt);
@@ -169,7 +218,11 @@ bool CanvasStore::writeMetadata(const DocumentMetadata& meta) {
 bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
     if (!m_db) return false;
     const char* sql = R"SQL(
-        SELECT schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count, paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness
+        SELECT schema_version, doc_uuid, name, width_px, height_px, tile_size, pixel_format, color_profile, fps, frame_count,
+               paper_surface, paper_grain_scale, paper_grain_strength, paper_contrast, paper_brightness,
+               working_color_space, paper_rotation_deg, paper_offset_x, paper_offset_y, paper_invert,
+               paper_porosity, paper_absorption, paper_roughness,
+               custom_surface_width, custom_surface_height, custom_surface_name
         FROM doc_meta WHERE id = 1;
     )SQL";
     sqlite3_stmt* stmt = nullptr;
@@ -183,6 +236,8 @@ bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
         const char* fmtTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 6));
         const char* profTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 7));
         const char* surfTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 10));
+        const char* wcsTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 15));
+        const char* custNameTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 25));
 
         outMeta.docUuid = uuidTxt ? uuidTxt : "studio-doc-v1";
         outMeta.name = nameTxt ? nameTxt : "Sin titulo";
@@ -198,12 +253,110 @@ bool CanvasStore::readMetadata(DocumentMetadata& outMeta) const {
         outMeta.paperGrainStrength = sqlite3_column_double(stmt, 12);
         outMeta.paperContrast = sqlite3_column_double(stmt, 13);
         outMeta.paperBrightness = sqlite3_column_double(stmt, 14);
+        outMeta.workingColorSpace = wcsTxt ? wcsTxt : "sRGB";
+        outMeta.paperRotationDeg = sqlite3_column_double(stmt, 16);
+        outMeta.paperOffsetX = sqlite3_column_double(stmt, 17);
+        outMeta.paperOffsetY = sqlite3_column_double(stmt, 18);
+        outMeta.paperInvert = sqlite3_column_int(stmt, 19) != 0;
+        outMeta.paperPorosity = std::clamp(sqlite3_column_double(stmt, 20), 0.0, 1.0);
+        outMeta.paperAbsorption = std::clamp(sqlite3_column_double(stmt, 21), 0.0, 1.0);
+        outMeta.paperRoughness = std::clamp(sqlite3_column_double(stmt, 22), 0.0, 1.0);
+        outMeta.customSurfaceWidth = sqlite3_column_int(stmt, 23);
+        outMeta.customSurfaceHeight = sqlite3_column_int(stmt, 24);
+        outMeta.customSurfaceName = custNameTxt ? custNameTxt : "";
         if (outMeta.paperGrainScale <= 0.05) outMeta.paperGrainScale = 1.0;
         if (outMeta.paperContrast <= 0.05) outMeta.paperContrast = 1.0;
         ok = true;
     }
     sqlite3_finalize(stmt);
     return ok;
+}
+
+bool CanvasStore::saveCustomSurface(int width,
+                                    int height,
+                                    const std::string& name,
+                                    const std::vector<float>& grayscale01) {
+    if (!m_db) return false;
+    if (width <= 0 || height <= 0 || grayscale01.size() < static_cast<std::size_t>(width * height)) {
+        return false;
+    }
+    const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    const int rawBytes = static_cast<int>(count * sizeof(float));
+    const auto* rawPtr = reinterpret_cast<const std::uint8_t*>(grayscale01.data());
+    const std::uint64_t hash = fnv1a64(rawPtr, static_cast<std::size_t>(rawBytes));
+
+    const int maxComp = LZ4_compressBound(rawBytes);
+    std::vector<char> compBuf(static_cast<std::size_t>(maxComp));
+    const int compBytes = LZ4_compress_default(reinterpret_cast<const char*>(rawPtr), compBuf.data(), rawBytes, maxComp);
+    if (compBytes <= 0) return false;
+
+    const char* sql = R"SQL(
+        INSERT OR REPLACE INTO surface_assets (id, name, width, height, raw_size, compressed_size, block_hash, codec, data)
+        VALUES (1, ?, ?, ?, ?, ?, ?, 'lz4', ?);
+    )SQL";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 2, width);
+    sqlite3_bind_int(stmt, 3, height);
+    sqlite3_bind_int(stmt, 4, rawBytes);
+    sqlite3_bind_int(stmt, 5, compBytes);
+    sqlite3_bind_int64(stmt, 6, static_cast<sqlite3_int64>(hash));
+    sqlite3_bind_blob(stmt, 7, compBuf.data(), compBytes, SQLITE_TRANSIENT);
+    const bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool CanvasStore::loadCustomSurface(int& outWidth,
+                                    int& outHeight,
+                                    std::string& outName,
+                                    std::vector<float>& outGrayscale01) const {
+    outWidth = 0;
+    outHeight = 0;
+    outName.clear();
+    outGrayscale01.clear();
+    if (!m_db) return false;
+
+    const char* sql = "SELECT name, width, height, raw_size, block_hash, data FROM surface_assets WHERE id = 1;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+
+    bool ok = false;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        const char* nameTxt = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+        const int w = sqlite3_column_int(stmt, 1);
+        const int h = sqlite3_column_int(stmt, 2);
+        const int rawSize = sqlite3_column_int(stmt, 3);
+        const std::uint64_t expectedHash = static_cast<std::uint64_t>(sqlite3_column_int64(stmt, 4));
+        const void* blobPtr = sqlite3_column_blob(stmt, 5);
+        const int blobBytes = sqlite3_column_bytes(stmt, 5);
+        const std::size_t expectedRaw = static_cast<std::size_t>(std::max(0, w)) *
+                                        static_cast<std::size_t>(std::max(0, h)) * sizeof(float);
+        if (w >= 4 && h >= 4 && rawSize > 0 && static_cast<std::size_t>(rawSize) == expectedRaw && blobPtr && blobBytes > 0) {
+            std::vector<float> buf(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+            const int decomp = LZ4_decompress_safe(
+                reinterpret_cast<const char*>(blobPtr),
+                reinterpret_cast<char*>(buf.data()),
+                blobBytes,
+                rawSize);
+            if (decomp == rawSize &&
+                fnv1a64(reinterpret_cast<const std::uint8_t*>(buf.data()), expectedRaw) == expectedHash) {
+                outWidth = w;
+                outHeight = h;
+                outName = nameTxt ? nameTxt : "CustomSurface";
+                outGrayscale01 = std::move(buf);
+                ok = true;
+            }
+        }
+    }
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool CanvasStore::clearCustomSurface() {
+    if (!m_db) return false;
+    return sqlite3_exec(m_db, "DELETE FROM surface_assets WHERE id = 1;", nullptr, nullptr, nullptr) == SQLITE_OK;
 }
 
 bool CanvasStore::saveLayerTreeAndCels(const std::vector<LayerNode>& layers,

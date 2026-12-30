@@ -11,6 +11,7 @@ namespace studio {
 struct BrushImportBatch {
     bool success = false;
     std::string sourceFormat = "Unknown";
+    std::string groupName;
     std::string errorMessage;
     std::vector<BrushPreset> presets;
     std::vector<PresetCompatibilityReport> reports;

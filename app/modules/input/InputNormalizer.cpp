@@ -80,7 +80,7 @@ NormalizedInputSample InputNormalizer::normalize(const RawInputSample& raw,
     if (raw.azimuthDeg.has_value()) {
         out.azimuthDeg = *raw.azimuthDeg;
     } else if (out.tiltXDeg.has_value() && out.tiltYDeg.has_value()) {
-        const double az = std::atan2(*out.tiltXDeg, *out.tiltYDeg) * 180.0 / kPi;
+        const double az = std::atan2(*out.tiltYDeg, *out.tiltXDeg) * 180.0 / kPi;
         out.azimuthDeg = (az < 0.0) ? (az + 360.0) : az;
     }
     if (raw.twistDeg.has_value()) {

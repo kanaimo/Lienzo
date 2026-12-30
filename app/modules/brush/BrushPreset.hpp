@@ -2,6 +2,7 @@
 
 #include "../core/Types.hpp"
 #include "../input/InputTypes.hpp"
+#include "BrushModel.hpp"
 
 #include <cstdint>
 #include <string>
@@ -207,6 +208,16 @@ struct BrushPreset {
     ColorRGBA8 color{24, 28, 36, 255};
     std::vector<std::string> unsupportedParams;
     std::vector<std::string> approximatedParams;
+
+    // Plan A: fundamentos extensibles y retrocompatibles
+    BrushProvenance provenance{};
+    BrushSurfaceConfig surfaceConfig{};
+    std::shared_ptr<const BrushResourceBlob> originalPrimaryTipResource;
+    std::shared_ptr<const BrushResourceBlob> originalDualTipResource;
+    std::shared_ptr<const BrushResourceBlob> originalGrainResource;
+    std::vector<DynamicBinding> dynamicBindings;
+    std::vector<RawParamRecord> rawSourceParams;
+    std::vector<ParamCompatibilityEntry> paramAudit;
 };
 
 struct PresetCompatibilityReport {
@@ -220,6 +231,7 @@ struct PresetCompatibilityReport {
     std::vector<std::string> approximatedParams;
     std::vector<std::string> unsupportedParams;
     std::vector<std::string> missingInputAxes;
+    std::vector<ParamCompatibilityEntry> entries;
 };
 
 } // namespace studio

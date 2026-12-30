@@ -51,6 +51,13 @@ const char* blendModeToSvgCompositeOp(BlendMode bm) noexcept {
     switch (bm) {
         case BlendMode::Multiply: return "svg:multiply";
         case BlendMode::Add: return "svg:plus";
+        case BlendMode::Screen: return "svg:screen";
+        case BlendMode::Overlay: return "svg:overlay";
+        case BlendMode::Darken: return "svg:darken";
+        case BlendMode::Lighten: return "svg:lighten";
+        case BlendMode::ColorDodge: return "svg:color-dodge";
+        case BlendMode::ColorBurn: return "svg:color-burn";
+        case BlendMode::LinearBurn: return "krita:linear_burn";
         case BlendMode::Normal:
         default: return "svg:src-over";
     }
@@ -65,9 +72,37 @@ BlendMode svgCompositeOpToBlendMode(const std::string& op, bool& outExact) noexc
         outExact = true;
         return BlendMode::Multiply;
     }
-    if (op == "svg:plus" || op == "svg:screen" || op == "krita:add") {
+    if (op == "svg:plus" || op == "krita:add") {
         outExact = (op == "svg:plus");
         return BlendMode::Add;
+    }
+    if (op == "svg:screen") {
+        outExact = true;
+        return BlendMode::Screen;
+    }
+    if (op == "svg:overlay") {
+        outExact = true;
+        return BlendMode::Overlay;
+    }
+    if (op == "svg:darken") {
+        outExact = true;
+        return BlendMode::Darken;
+    }
+    if (op == "svg:lighten") {
+        outExact = true;
+        return BlendMode::Lighten;
+    }
+    if (op == "svg:color-dodge") {
+        outExact = true;
+        return BlendMode::ColorDodge;
+    }
+    if (op == "svg:color-burn") {
+        outExact = true;
+        return BlendMode::ColorBurn;
+    }
+    if (op == "krita:linear_burn" || op == "svg:linear-burn") {
+        outExact = true;
+        return BlendMode::LinearBurn;
     }
     outExact = false;
     return BlendMode::Normal;

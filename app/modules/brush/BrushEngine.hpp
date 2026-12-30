@@ -2,6 +2,7 @@
 
 #include "../document/UndoHistory.hpp"
 #include "../geometry/RulerSystem.hpp"
+#include "../surface/MaterialInteraction.hpp"
 #include "../surface/SurfaceSystem.hpp"
 #include "../tiles/TiledLayerSurface.hpp"
 #include "BrushPreset.hpp"
@@ -30,6 +31,7 @@ public:
     BrushEngine();
 
     static std::vector<BrushPreset> defaultPresets();
+    static BackendCapabilities nativeRasterCapabilities() noexcept;
     static PresetCompatibilityReport buildCompatibilityReport(const BrushPreset& preset,
                                                               const InputCapabilities& caps);
 
@@ -42,6 +44,9 @@ public:
                          double docGrainStrength = 1.0,
                          double docContrast = 1.0,
                          double docBrightness = 0.0) noexcept;
+    void setPaperSurfaceParams(const SurfaceSystem* surface,
+                               const SurfaceParams& params) noexcept;
+    MaterialKind resolveMaterialKind() const noexcept;
 
     void beginStroke(TiledLayerSurface& surface,
                      const NormalizedInputSample& firstSample,
@@ -81,9 +86,36 @@ private:
         double grainOffsetX = 0.0;
         double grainOffsetY = 0.0;
         float depthJitter01 = 0.0f;
+        float textureStrengthScale = 1.0f;
+        float textureDepthScale = 1.0f;
         float pressure01 = 0.75f;
         bool flipX = false;
         bool flipY = false;
+    };
+
+    struct CompiledBinding {
+        DynamicSensor sensor = DynamicSensor::Constant;
+        DynamicTarget target = DynamicTarget::Size;
+        DynamicCombineOp combine = DynamicCombineOp::Multiply;
+        float strength = 1.0f;
+        float constantValue = 1.0f;
+        float unavailableFallback = 1.0f;
+        bool hasUnavailableFallback = false;
+        CompiledCurveLut lut{};
+    };
+
+    struct CompiledDynamicTable {
+        std::vector<CompiledBinding> bindings;
+        std::array<std::uint16_t, static_cast<std::size_t>(DynamicTarget::Count)> targetOffset{};
+        std::array<std::uint16_t, static_cast<std::size_t>(DynamicTarget::Count)> targetCount{};
+        bool hasAnyBinding = false;
+
+        void clear() noexcept {
+            bindings.clear();
+            targetOffset.fill(0);
+            targetCount.fill(0);
+            hasAnyBinding = false;
+        }
     };
 
     struct TipMipLevel {
@@ -104,8 +136,15 @@ private:
         double smoothDirX = 1.0;
         double smoothDirY = 0.0;
         double lastDirAngleRad = 0.0;
-        double distanceCarryPx = 0.0;
-        double dualDistanceCarryPx = 0.0;
+        double spacingPhase = 0.0;
+        double distanceTraveledPx = 0.0;
+        double rollingOffsetX = 0.0;
+        double rollingOffsetY = 0.0;
+        std::int64_t startTimestampUs = 0;
+        double elapsedTimeSec = 0.0;
+        int dabIndex = 0;
+        double dualSpacingPhase = 0.0;
+        double dualDistanceSinceLastStampPx = 0.0;
         double lastDualDiamPx = 0.0;
         bool hasDualAnchor = false;
         bool hasMovedSinceDual = false;
@@ -125,6 +164,7 @@ private:
         std::array<float, kTilePixelCount> accumAlpha{};
         std::vector<float> dualMask;      // Asignado perezosamente solo cuando dualBrushEnabled == true
         std::vector<float> strokeOpacity; // Opacidad real por píxel (evita saltos al recomponer con pincel dual)
+        std::vector<float> materialLoad;  // Canal opcional perezoso de deposición de material (Plan C)
     };
 
     static void buildMipPyramid(const float* src, int w, int h, TipMipPyramid& out);
@@ -142,7 +182,21 @@ private:
     static NormalizedInputSample interpolateSample(const NormalizedInputSample& a,
                                                    const NormalizedInputSample& b,
                                                    double t) noexcept;
-    EvalDabParams evaluateSample(const NormalizedInputSample& sample, double dirAngleRad);
+    void compileDynamicTable();
+    static float applyCombineOp(float baseVal, float mappedVal, DynamicCombineOp op, float strength) noexcept;
+    bool needsStrokeOpacityBuffer() const noexcept;
+    bool needsMaterialLoadBuffer() const noexcept;
+    void advanceSmoothDir(StrokePathState& ps, double ux, double uy, double arcLenPx) const noexcept;
+    double estimateSpacingPx(const NormalizedInputSample& sample,
+                             double dirAngleRad,
+                             double distanceTraveledPx,
+                             double elapsedTimeSec,
+                             int dabIndex) const noexcept;
+    EvalDabParams evaluateSample(const NormalizedInputSample& sample,
+                                 double dirAngleRad,
+                                 double distanceTraveledPx = 0.0,
+                                 double elapsedTimeSec = 0.0,
+                                 int dabIndex = 0);
     void ensureTileScratch(TiledLayerSurface& surface, int tc, int tr, int tileIdx, StrokeTileScratch& scratch);
     static void writeCompositedPixel(std::uint8_t* tilePixels,
                                      const std::uint8_t* base,
@@ -195,21 +249,33 @@ private:
                                     double texY,
                                     float rawMask,
                                     float pressure01,
-                                    float depthJitter01 = 0.0f) const noexcept;
+                                    float depthJitter01 = 0.0f,
+                                    float strengthScale = 1.0f,
+                                    float depthScale = 1.0f) const noexcept;
     float sampleGrainAtDoc(double docX,
                            double docY,
                            double texX,
                            double texY,
                            float rawMask,
                            float pressure01,
+                           float flow01 = 1.0f,
+                           float accumDensity = 0.0f,
+                           double strokeDirX = 1.0,
+                           double strokeDirY = 0.0,
+                           int dabIndex = 0,
                            float depthJitter01 = 0.0f,
-                           float* outToothCeiling = nullptr) const noexcept;
+                           float* outToothCeiling = nullptr,
+                           float* outLoadDelta = nullptr,
+                           float strengthScale = 1.0f,
+                           float depthScale = 1.0f) const noexcept;
     std::uint64_t nextRng() noexcept;
     double nextUnitRand() noexcept;
 
     BrushPreset m_preset{};
+    CompiledDynamicTable m_compiledDynamics{};
     const SurfaceSystem* m_paperSurface = nullptr;
     PaperSurfaceType m_paperType = PaperSurfaceType::None;
+    SurfaceParams m_paperParams{};
     double m_docGrainScale = 1.0;
     double m_docGrainStrength = 1.0;
     double m_docContrast = 1.0;

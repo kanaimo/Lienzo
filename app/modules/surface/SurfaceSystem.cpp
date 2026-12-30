@@ -10,12 +10,17 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 
 inline float clamp01(float v) noexcept {
-    return std::max(0.0f, std::min(1.0f, v));
+    return (v < 0.0f) ? 0.0f : ((v > 1.0f) ? 1.0f : v);
+}
+
+inline int wrapCoord(int v, int period) noexcept {
+    const int r = v % period;
+    return (r < 0) ? (r + period) : r;
 }
 
 inline std::uint32_t periodicHash(int x, int y, int period) noexcept {
-    const int px = ((x % period) + period) % period;
-    const int py = ((y % period) + period) % period;
+    const int px = wrapCoord(x, period);
+    const int py = wrapCoord(y, period);
     std::uint32_t h = static_cast<std::uint32_t>(px) * 374761393u +
                       static_cast<std::uint32_t>(py) * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
@@ -40,17 +45,65 @@ inline float periodicNoise(double x, double y, int period) noexcept {
     return a + (b - a) * sy;
 }
 
-struct BakedSurfaces {
-    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> bristol{};
-    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> watercolor{};
-    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> linen{};
-    std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim> charcoal{};
+struct SharedMipLevel {
+    int width = 0;
+    int height = 0;
+    std::vector<float> data;
 };
+
+struct SharedMipPyramid {
+    std::vector<SharedMipLevel> levels;
+};
+
+struct BakedSurfaces {
+    SharedMipPyramid bristol;
+    SharedMipPyramid watercolor;
+    SharedMipPyramid linen;
+    SharedMipPyramid charcoal;
+    SharedMipPyramid rough;
+    std::size_t totalBytes = 0;
+};
+
+void buildSharedPyramid(const std::vector<float>& lvl0, int dim, SharedMipPyramid& out) {
+    out.levels.clear();
+    out.levels.push_back(SharedMipLevel{dim, dim, lvl0});
+    while (out.levels.back().width > 8 && out.levels.back().height > 8) {
+        const auto& prev = out.levels.back();
+        const int nw = std::max(1, prev.width / 2);
+        const int nh = std::max(1, prev.height / 2);
+        SharedMipLevel next{nw, nh, std::vector<float>(static_cast<std::size_t>(nw * nh), 0.0f)};
+        for (int y = 0; y < nh; ++y) {
+            const int sy0 = y * 2;
+            const int sy1 = (sy0 + 1) % prev.height;
+            for (int x = 0; x < nw; ++x) {
+                const int sx0 = x * 2;
+                const int sx1 = (sx0 + 1) % prev.width;
+                const float v00 = prev.data[static_cast<std::size_t>(sy0 * prev.width + sx0)];
+                const float v10 = prev.data[static_cast<std::size_t>(sy0 * prev.width + sx1)];
+                const float v01 = prev.data[static_cast<std::size_t>(sy1 * prev.width + sx0)];
+                const float v11 = prev.data[static_cast<std::size_t>(sy1 * prev.width + sx1)];
+                next.data[static_cast<std::size_t>(y * nw + x)] = 0.25f * (v00 + v10 + v01 + v11);
+            }
+        }
+        out.levels.push_back(std::move(next));
+    }
+}
+
+std::size_t pyramidBytes(const SharedMipPyramid& p) noexcept {
+    std::size_t sum = 0;
+    for (const auto& l : p.levels) {
+        sum += l.data.size() * sizeof(float);
+    }
+    return sum;
+}
 
 const BakedSurfaces& sharedBakedSurfaces() {
     static const auto* const kInstance = []() -> BakedSurfaces* {
         auto* b = new BakedSurfaces();
         constexpr int kDim = SurfaceSystem::kTileDim;
+        constexpr std::size_t kCount = static_cast<std::size_t>(kDim * kDim);
+        std::vector<float> bristol(kCount), watercolor(kCount), linen(kCount), charcoal(kCount), rough(kCount);
+
         for (int y = 0; y < kDim; ++y) {
             const double ny = static_cast<double>(y) / static_cast<double>(kDim);
             for (int x = 0; x < kDim; ++x) {
@@ -61,14 +114,14 @@ const BakedSurfaces& sharedBakedSurfaces() {
                 const float f1 = periodicNoise(nx * 32.0, ny * 32.0, 32);
                 const float f2 = periodicNoise(nx * 64.0, ny * 64.0, 64);
                 const float fRaw = 0.60f * f1 + 0.40f * f2;
-                b->bristol[idx] = clamp01((fRaw - 0.5f) * 2.1f + 0.55f);
+                bristol[idx] = clamp01((fRaw - 0.5f) * 2.1f + 0.55f);
 
                 // 2. Acuarela prensado frío: colinas y valles algodonosos marcados
                 const float w1 = periodicNoise(nx * 16.0, ny * 16.0, 16);
                 const float w2 = periodicNoise(nx * 32.0, ny * 32.0, 32);
                 const float w3 = periodicNoise(nx * 64.0, ny * 64.0, 64);
                 const float wRaw = 0.52f * w1 + 0.30f * w2 + 0.18f * w3;
-                b->watercolor[idx] = clamp01((wRaw - 0.49f) * 2.75f + 0.50f);
+                watercolor[idx] = clamp01((wRaw - 0.49f) * 2.75f + 0.50f);
 
                 // 3. Lienzo lino: urdimbre y trama ortogonal definida + fibra natural
                 const float warp = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 32.0 * 2.0 * kPi));
@@ -76,72 +129,366 @@ const BakedSurfaces& sharedBakedSurfaces() {
                 const float weave = 0.58f * std::max(warp, weft) + 0.42f * (warp * weft);
                 const float linenNoise = periodicNoise(nx * 48.0, ny * 48.0, 48);
                 const float lRaw = 0.78f * weave + 0.22f * linenNoise;
-                b->linen[idx] = clamp01((lRaw - 0.52f) * 2.35f + 0.50f);
+                linen[idx] = clamp01((lRaw - 0.52f) * 2.35f + 0.50f);
 
                 // 4. Papel verjurado carboncillo: líneas paralelas marcadas + grano cruzado
                 const float laidLines = 0.5f + 0.5f * static_cast<float>(std::sin(ny * 24.0 * 2.0 * kPi));
                 const float chainLines = 0.5f + 0.5f * static_cast<float>(std::sin(nx * 6.0 * 2.0 * kPi));
                 const float tooth = periodicNoise(nx * 40.0, ny * 40.0, 40);
                 const float cRaw = 0.50f * laidLines + 0.12f * chainLines + 0.38f * tooth;
-                b->charcoal[idx] = clamp01((cRaw - 0.50f) * 2.55f + 0.50f);
+                charcoal[idx] = clamp01((cRaw - 0.50f) * 2.55f + 0.50f);
+
+                // 5. Papel rugoso mineral (Plan C): crestas agudas, valles profundos, multi-octava
+                const float r1 = periodicNoise(nx * 12.0, ny * 12.0, 12);
+                const float r2 = periodicNoise(nx * 24.0, ny * 24.0, 24);
+                const float r3 = periodicNoise(nx * 56.0, ny * 56.0, 56);
+                const float r4 = periodicNoise(nx * 96.0, ny * 96.0, 96);
+                const float rRaw = 0.34f * r1 + 0.30f * r2 + 0.22f * r3 + 0.14f * r4;
+                rough[idx] = clamp01((rRaw - 0.50f) * 3.25f + 0.50f);
             }
         }
+
+        buildSharedPyramid(bristol, kDim, b->bristol);
+        buildSharedPyramid(watercolor, kDim, b->watercolor);
+        buildSharedPyramid(linen, kDim, b->linen);
+        buildSharedPyramid(charcoal, kDim, b->charcoal);
+        buildSharedPyramid(rough, kDim, b->rough);
+        b->totalBytes = pyramidBytes(b->bristol) + pyramidBytes(b->watercolor) +
+                        pyramidBytes(b->linen) + pyramidBytes(b->charcoal) +
+                        pyramidBytes(b->rough);
         return b;
     }();
     return *kInstance;
 }
 
-} // namespace
+float sampleSharedLevel(const SharedMipLevel& lvl, double sx, double sy) noexcept {
+    const int w = lvl.width;
+    const int h = lvl.height;
+    const int ix = static_cast<int>(std::floor(sx));
+    const int iy = static_cast<int>(std::floor(sy));
+    const float fx = static_cast<float>(sx - ix);
+    const float fy = static_cast<float>(sy - iy);
 
-SurfaceSystem::SurfaceSystem() {
-    (void)sharedBakedSurfaces();
+    const int x0 = wrapCoord(ix, w);
+    const int y0 = wrapCoord(iy, h);
+    const int x1 = (x0 + 1) % w;
+    const int y1 = (y0 + 1) % h;
+
+    const float v00 = lvl.data[static_cast<std::size_t>(y0 * w + x0)];
+    const float v10 = lvl.data[static_cast<std::size_t>(y0 * w + x1)];
+    const float v01 = lvl.data[static_cast<std::size_t>(y1 * w + x0)];
+    const float v11 = lvl.data[static_cast<std::size_t>(y1 * w + x1)];
+
+    const float a = v00 + (v10 - v00) * fx;
+    const float b = v01 + (v11 - v01) * fx;
+    return a + (b - a) * fy;
 }
 
-const std::array<float, SurfaceSystem::kTileDim * SurfaceSystem::kTileDim>&
-SurfaceSystem::bufferFor(PaperSurfaceType type) const noexcept {
+float sampleSharedTrilinear(const SharedMipPyramid& pyr, double sx, double sy, float lod) noexcept {
+    if (pyr.levels.empty()) return 1.0f;
+    if (lod <= 0.001f || pyr.levels.size() == 1) {
+        return sampleSharedLevel(pyr.levels[0], sx, sy);
+    }
+    const float maxLod = static_cast<float>(pyr.levels.size() - 1);
+    const float clod = std::clamp(lod, 0.0f, maxLod);
+    const int i0 = static_cast<int>(std::floor(clod));
+    const int i1 = std::min(static_cast<int>(pyr.levels.size() - 1), i0 + 1);
+    const float t = clod - static_cast<float>(i0);
+
+    const double div0 = static_cast<double>(1 << i0);
+    const float s0 = sampleSharedLevel(pyr.levels[static_cast<std::size_t>(i0)], sx / div0, sy / div0);
+    if (i0 == i1 || t <= 1e-4f) return s0;
+    const double div1 = static_cast<double>(1 << i1);
+    const float s1 = sampleSharedLevel(pyr.levels[static_cast<std::size_t>(i1)], sx / div1, sy / div1);
+    return s0 + (s1 - s0) * t;
+}
+
+const SharedMipPyramid& sharedPyramidFor(PaperSurfaceType type) noexcept {
     const auto& s = sharedBakedSurfaces();
     switch (type) {
         case PaperSurfaceType::ColdPressWatercolor: return s.watercolor;
         case PaperSurfaceType::LinenCanvas: return s.linen;
         case PaperSurfaceType::CharcoalLaid: return s.charcoal;
+        case PaperSurfaceType::RoughPaper: return s.rough;
         case PaperSurfaceType::FineBristol:
         default:
             return s.bristol;
     }
 }
 
-float SurfaceSystem::sampleHeight(PaperSurfaceType type, double docX, double docY, double scale) const noexcept {
-    if (type == PaperSurfaceType::None) return 1.0f;
+} // namespace
 
-    const double safeSize = std::clamp(scale, 0.25, 4.0);
-    const double invScale = 1.0 / safeSize;
-    const double sx = docX * invScale;
-    const double sy = docY * invScale;
+SurfacePhysicalProps defaultPhysicalProps(PaperSurfaceType type) noexcept {
+    switch (type) {
+        case PaperSurfaceType::None:
+            return SurfacePhysicalProps{0.10, 0.20, 0.04};
+        case PaperSurfaceType::FineBristol:
+            return SurfacePhysicalProps{0.32, 0.36, 0.28};
+        case PaperSurfaceType::ColdPressWatercolor:
+            return SurfacePhysicalProps{0.82, 0.92, 0.72};
+        case PaperSurfaceType::LinenCanvas:
+            return SurfacePhysicalProps{0.62, 0.58, 0.76};
+        case PaperSurfaceType::CharcoalLaid:
+            return SurfacePhysicalProps{0.78, 0.64, 0.84};
+        case PaperSurfaceType::RoughPaper:
+            return SurfacePhysicalProps{0.85, 0.76, 0.92};
+        case PaperSurfaceType::CustomTexture:
+        default:
+            return SurfacePhysicalProps{0.55, 0.55, 0.60};
+    }
+}
 
+SurfaceSystem::SurfaceSystem() {
+    (void)sharedBakedSurfaces();
+}
+
+std::size_t SurfaceSystem::sharedBuiltInBytes() noexcept {
+    return sharedBakedSurfaces().totalBytes;
+}
+
+std::vector<float> SurfaceSystem::synthesizeSeamlessPeriodic(int w, int h, const std::vector<float>& src) {
+    // Mezcla periódica cosenoidal con versión desplazada medio periodo para eliminar costuras de borde.
+    std::vector<float> out(static_cast<std::size_t>(w * h), 0.5f);
+    const int hx = w / 2;
+    const int hy = h / 2;
+    for (int y = 0; y < h; ++y) {
+        const float wy = 0.5f - 0.5f * static_cast<float>(std::cos(2.0 * kPi * (static_cast<double>(y) + 0.5) / static_cast<double>(h)));
+        const int syShift = (y + hy) % h;
+        for (int x = 0; x < w; ++x) {
+            const float wx = 0.5f - 0.5f * static_cast<float>(std::cos(2.0 * kPi * (static_cast<double>(x) + 0.5) / static_cast<double>(w)));
+            const float wCenter = wx * wy;
+            const int sxShift = (x + hx) % w;
+            const float a = src[static_cast<std::size_t>(y * w + x)];
+            const float b = src[static_cast<std::size_t>(syShift * w + sxShift)];
+            out[static_cast<std::size_t>(y * w + x)] = clamp01(a * wCenter + b * (1.0f - wCenter));
+        }
+    }
+    return out;
+}
+
+void SurfaceSystem::buildMipPyramid(const float* src, int w, int h, MipPyramid& out) {
+    out.levels.clear();
+    if (!src || w <= 0 || h <= 0) return;
+
+    MipLevel lvl0{};
+    lvl0.width = w;
+    lvl0.height = h;
+    lvl0.data.assign(src, src + static_cast<std::size_t>(w * h));
+    out.levels.push_back(std::move(lvl0));
+
+    while (out.levels.back().width > 8 && out.levels.back().height > 8) {
+        const auto& prev = out.levels.back();
+        const int nw = std::max(1, prev.width / 2);
+        const int nh = std::max(1, prev.height / 2);
+        MipLevel next{};
+        next.width = nw;
+        next.height = nh;
+        next.data.assign(static_cast<std::size_t>(nw * nh), 0.0f);
+        for (int y = 0; y < nh; ++y) {
+            const int sy0 = y * 2;
+            const int sy1 = (sy0 + 1) % prev.height;
+            for (int x = 0; x < nw; ++x) {
+                const int sx0 = x * 2;
+                const int sx1 = (sx0 + 1) % prev.width;
+                const float v00 = prev.data[static_cast<std::size_t>(sy0 * prev.width + sx0)];
+                const float v10 = prev.data[static_cast<std::size_t>(sy0 * prev.width + sx1)];
+                const float v01 = prev.data[static_cast<std::size_t>(sy1 * prev.width + sx0)];
+                const float v11 = prev.data[static_cast<std::size_t>(sy1 * prev.width + sx1)];
+                next.data[static_cast<std::size_t>(y * nw + x)] = 0.25f * (v00 + v10 + v01 + v11);
+            }
+        }
+        out.levels.push_back(std::move(next));
+        if (nw <= 1 || nh <= 1) break;
+    }
+}
+
+float SurfaceSystem::samplePyramidLevel(const MipLevel& lvl, double sx, double sy) noexcept {
+    const int w = lvl.width;
+    const int h = lvl.height;
     const int ix = static_cast<int>(std::floor(sx));
     const int iy = static_cast<int>(std::floor(sy));
     const float fx = static_cast<float>(sx - ix);
     const float fy = static_cast<float>(sy - iy);
 
-    auto wrapIdx = [](int v) noexcept -> int {
-        const int r = v % kTileDim;
-        return (r < 0) ? (r + kTileDim) : r;
-    };
+    const int x0 = wrapCoord(ix, w);
+    const int y0 = wrapCoord(iy, h);
+    const int x1 = (x0 + 1) % w;
+    const int y1 = (y0 + 1) % h;
 
-    const int x0 = wrapIdx(ix);
-    const int y0 = wrapIdx(iy);
-    const int x1 = (x0 + 1) % kTileDim;
-    const int y1 = (y0 + 1) % kTileDim;
-
-    const auto& buf = bufferFor(type);
-    const float v00 = buf[static_cast<std::size_t>(y0 * kTileDim + x0)];
-    const float v10 = buf[static_cast<std::size_t>(y0 * kTileDim + x1)];
-    const float v01 = buf[static_cast<std::size_t>(y1 * kTileDim + x0)];
-    const float v11 = buf[static_cast<std::size_t>(y1 * kTileDim + x1)];
+    const float v00 = lvl.data[static_cast<std::size_t>(y0 * w + x0)];
+    const float v10 = lvl.data[static_cast<std::size_t>(y0 * w + x1)];
+    const float v01 = lvl.data[static_cast<std::size_t>(y1 * w + x0)];
+    const float v11 = lvl.data[static_cast<std::size_t>(y1 * w + x1)];
 
     const float a = v00 + (v10 - v00) * fx;
     const float b = v01 + (v11 - v01) * fx;
     return a + (b - a) * fy;
+}
+
+float SurfaceSystem::samplePyramidTrilinear(const MipPyramid& pyr, double sx, double sy, float lod) noexcept {
+    if (pyr.empty()) return 1.0f;
+    if (lod <= 0.001f || pyr.levels.size() == 1) {
+        return samplePyramidLevel(pyr.levels[0], sx, sy);
+    }
+    const float maxLod = static_cast<float>(pyr.levels.size() - 1);
+    const float clod = std::clamp(lod, 0.0f, maxLod);
+    const int i0 = static_cast<int>(std::floor(clod));
+    const int i1 = std::min(static_cast<int>(pyr.levels.size() - 1), i0 + 1);
+    const float t = clod - static_cast<float>(i0);
+
+    const double div0 = static_cast<double>(1 << i0);
+    const float s0 = samplePyramidLevel(pyr.levels[static_cast<std::size_t>(i0)], sx / div0, sy / div0);
+    if (i0 == i1 || t <= 1e-4f) return s0;
+    const double div1 = static_cast<double>(1 << i1);
+    const float s1 = samplePyramidLevel(pyr.levels[static_cast<std::size_t>(i1)], sx / div1, sy / div1);
+    return s0 + (s1 - s0) * t;
+}
+
+bool SurfaceSystem::setCustomTexture(int width,
+                                     int height,
+                                     const std::vector<float>& grayscale01,
+                                     const std::string& name,
+                                     bool makeSeamless) {
+    if (width < 4 || height < 4 || width > 2048 || height > 2048) {
+        return false;
+    }
+    const std::size_t expected = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    if (grayscale01.size() < expected) {
+        return false;
+    }
+
+    std::vector<float> clamped(expected);
+    for (std::size_t i = 0; i < expected; ++i) {
+        clamped[i] = clamp01(grayscale01[i]);
+    }
+    if (makeSeamless) {
+        clamped = synthesizeSeamlessPeriodic(width, height, clamped);
+    }
+
+    auto pyr = std::make_shared<MipPyramid>();
+    buildMipPyramid(clamped.data(), width, height, *pyr);
+
+    m_customWidth = width;
+    m_customHeight = height;
+    m_customName = name.empty() ? "CustomSurface" : name;
+    m_customLevel0 = std::move(clamped);
+    m_customPyramid = std::move(pyr);
+    return true;
+}
+
+void SurfaceSystem::clearCustomTexture() noexcept {
+    m_customWidth = 0;
+    m_customHeight = 0;
+    m_customName.clear();
+    m_customLevel0.clear();
+    m_customPyramid.reset();
+}
+
+bool SurfaceSystem::hasCustomTexture() const noexcept {
+    return m_customPyramid && !m_customPyramid->empty() && m_customWidth > 0 && m_customHeight > 0;
+}
+
+std::size_t SurfaceSystem::allocatedCustomBytes() const noexcept {
+    if (!m_customPyramid) return 0;
+    std::size_t sum = 0;
+    for (const auto& l : m_customPyramid->levels) {
+        sum += l.data.size() * sizeof(float);
+    }
+    return sum;
+}
+
+const SurfaceSystem::MipPyramid* SurfaceSystem::pyramidFor(PaperSurfaceType type) const noexcept {
+    if (type == PaperSurfaceType::CustomTexture && hasCustomTexture()) {
+        return m_customPyramid.get();
+    }
+    return nullptr;
+}
+
+float SurfaceSystem::sampleHeight(PaperSurfaceType type, double docX, double docY, double scale) const noexcept {
+    if (type == PaperSurfaceType::None) return 1.0f;
+    SurfaceParams p{};
+    p.type = type;
+    p.scale = scale;
+    return sampleHeight(p, docX, docY, 1.0, 1.0);
+}
+
+float SurfaceSystem::sampleHeight(const SurfaceParams& params,
+                                  double docX,
+                                  double docY,
+                                  double extraScale,
+                                  double viewZoom) const noexcept {
+    if (params.type == PaperSurfaceType::None) return 1.0f;
+
+    const double totalScale = std::clamp(params.scale * extraScale, 0.1, 8.0);
+    const double invScale = 1.0 / totalScale;
+
+    double lx = docX - params.offsetX;
+    double ly = docY - params.offsetY;
+    if (std::abs(params.rotationDeg) > 1e-4) {
+        const double rad = -params.rotationDeg * kPi / 180.0;
+        const double c = std::cos(rad);
+        const double s = std::sin(rad);
+        const double rx = lx * c - ly * s;
+        const double ry = lx * s + ly * c;
+        lx = rx;
+        ly = ry;
+    }
+
+    const double sx = lx * invScale;
+    const double sy = ly * invScale;
+
+    // Selección de LOD cuando la textura se comprime (escala < 1 o zoom reducido): evita aliasing/moiré.
+    const double effZoom = std::max(0.05, viewZoom);
+    const double texelsPerScreenPx = invScale / effZoom;
+    const float lod = (texelsPerScreenPx > 1.0)
+        ? static_cast<float>(std::log2(texelsPerScreenPx))
+        : 0.0f;
+
+    float h = 1.0f;
+    if (params.type == PaperSurfaceType::CustomTexture) {
+        if (!hasCustomTexture()) {
+            h = sampleSharedTrilinear(sharedPyramidFor(PaperSurfaceType::FineBristol), sx, sy, lod);
+        } else {
+            h = samplePyramidTrilinear(*m_customPyramid, sx, sy, lod);
+        }
+    } else {
+        h = sampleSharedTrilinear(sharedPyramidFor(params.type), sx, sy, lod);
+    }
+
+    return params.invert ? (1.0f - h) : h;
+}
+
+float SurfaceSystem::sampleCalibratedHeight(const SurfaceParams& params,
+                                            double docX,
+                                            double docY,
+                                            double extraScale,
+                                            double viewZoom) const noexcept {
+    if (params.type == PaperSurfaceType::None) return 1.0f;
+    const float raw = sampleHeight(params, docX, docY, extraScale, viewZoom);
+    return calibrateHeight(raw, params.contrast, params.brightness);
+}
+
+void SurfaceSystem::sampleGradient(const SurfaceParams& params,
+                                   double docX,
+                                   double docY,
+                                   double extraScale,
+                                   float& outGx,
+                                   float& outGy,
+                                   float& outSlope) const noexcept {
+    if (params.type == PaperSurfaceType::None) {
+        outGx = 0.0f;
+        outGy = 0.0f;
+        outSlope = 0.0f;
+        return;
+    }
+    const double step = std::max(0.5, std::min(2.0, params.scale * extraScale));
+    const float hL = sampleCalibratedHeight(params, docX - step, docY, extraScale, 1.0);
+    const float hR = sampleCalibratedHeight(params, docX + step, docY, extraScale, 1.0);
+    const float hU = sampleCalibratedHeight(params, docX, docY - step, extraScale, 1.0);
+    const float hD = sampleCalibratedHeight(params, docX, docY + step, extraScale, 1.0);
+    outGx = (hR - hL) * 0.5f;
+    outGy = (hD - hU) * 0.5f;
+    outSlope = std::hypot(outGx, outGy);
 }
 
 float SurfaceSystem::calibrateHeight(float rawHeight, double contrast, double brightness) noexcept {
@@ -188,7 +535,6 @@ float SurfaceSystem::modulateMask(PaperSurfaceType type,
     const float press = clamp01(pressure01);
 
     if (isWetMedium) {
-        // Medios húmedos: borde orgánico + ligera granulación en valles del papel
         const float granulation = clamp01((1.0f - height) * 0.45f + height * 0.75f);
         const float cutoff = (1.0f - rawMask) * 0.76f;
         const float edgeTooth = clamp01((height - cutoff) * 1.9f + rawMask * 0.25f);
@@ -197,9 +543,6 @@ float SurfaceSystem::modulateMask(PaperSurfaceType type,
         return clamp01(rawMask * (leak + (1.0f - leak) * wetFactor));
     }
 
-    // Medios secos (grafito, carboncillo, tiza, crayón):
-    // Mayor presión empuja el pigmento hacia los valles; poca presión y bordes suaves
-    // quedan retenidos exclusivamente en las crestas del papel.
     const float cutoff = (1.0f - rawMask) * (1.05f - press * 0.30f);
     const float rawTooth = clamp01((height - cutoff) * 2.35f);
     const float valleyLeak = clamp01(1.0f - strength * 1.45f);
@@ -215,15 +558,26 @@ ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(PaperSurfaceType type,
                                                 double scale,
                                                 double contrast,
                                                 double brightness) const noexcept {
-    if (type == PaperSurfaceType::None || visualStrength <= 0.001) {
+    SurfaceParams p{};
+    p.type = type;
+    p.scale = scale;
+    p.contrast = contrast;
+    p.brightness = brightness;
+    return applySubtlePaperGrain(p, docX, docY, baseColor, visualStrength);
+}
+
+ColorRGBA8 SurfaceSystem::applySubtlePaperGrain(const SurfaceParams& params,
+                                                int docX,
+                                                int docY,
+                                                ColorRGBA8 baseColor,
+                                                double visualStrength) const noexcept {
+    if (params.type == PaperSurfaceType::None || visualStrength <= 0.001) {
         return baseColor;
     }
-    const float h = calibrateHeight(
-        sampleHeight(type, static_cast<double>(docX), static_cast<double>(docY), scale),
-        contrast, brightness);
-    const float hDiag = calibrateHeight(
-        sampleHeight(type, static_cast<double>(docX) - scale, static_cast<double>(docY) - scale, scale),
-        contrast, brightness);
+    const float h = sampleCalibratedHeight(params, static_cast<double>(docX), static_cast<double>(docY));
+    const double step = std::max(0.5, params.scale);
+    const float hDiag = sampleCalibratedHeight(
+        params, static_cast<double>(docX) - step, static_cast<double>(docY) - step);
     const float relief = (h - 0.5f) * 1.15f + (h - hDiag) * 1.35f;
     const float offset = relief * static_cast<float>(visualStrength) * 255.0f;
     auto clampCh = [](float v) noexcept -> std::uint8_t {

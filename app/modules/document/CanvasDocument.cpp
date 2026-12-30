@@ -1,4 +1,5 @@
 #include "CanvasDocument.hpp"
+#include "../core/ColorSpace.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,8 @@ void CanvasDocument::newDocument(int widthPx,
     m_meta.logicalWidthPx = safeW;
     m_meta.logicalHeightPx = safeH;
     m_meta.tileSize = kTileSize;
+    m_surfaceSystem.clearCustomTexture();
+    m_customSurfaceDirty = false;
 
     m_composite = TiledLayerSurface(m_cols, m_rows, paperColor);
     const std::size_t totalTiles = static_cast<std::size_t>(m_cols) * static_cast<std::size_t>(m_rows);
@@ -116,6 +119,20 @@ bool CanvasDocument::openCanvasFile(const std::string& path) {
     m_meta = meta;
     m_cols = std::max(1, (meta.logicalWidthPx + kTileSize - 1) / kTileSize);
     m_rows = std::max(1, (meta.logicalHeightPx + kTileSize - 1) / kTileSize);
+
+    m_surfaceSystem.clearCustomTexture();
+    {
+        int cw = 0, ch = 0;
+        std::string cname;
+        std::vector<float> cpix;
+        if (m_store.loadCustomSurface(cw, ch, cname, cpix)) {
+            m_surfaceSystem.setCustomTexture(cw, ch, cpix, cname, false);
+            m_meta.customSurfaceWidth = cw;
+            m_meta.customSurfaceHeight = ch;
+            m_meta.customSurfaceName = cname;
+        }
+    }
+    m_customSurfaceDirty = false;
 
     m_composite = TiledLayerSurface(m_cols, m_rows, ColorRGBA8{246, 244, 238, 255});
     const std::size_t totalTiles = static_cast<std::size_t>(m_cols) * static_cast<std::size_t>(m_rows);
@@ -272,6 +289,20 @@ bool CanvasDocument::flushDirtyTilesToStore() {
             return false;
         }
         m_metadataDirty = false;
+    }
+
+    if (m_customSurfaceDirty) {
+        if (m_surfaceSystem.hasCustomTexture()) {
+            if (!m_store.saveCustomSurface(m_surfaceSystem.customTextureWidth(),
+                                           m_surfaceSystem.customTextureHeight(),
+                                           m_surfaceSystem.customTextureName(),
+                                           m_surfaceSystem.customTexturePixels())) {
+                return false;
+            }
+        } else {
+            m_store.clearCustomSurface();
+        }
+        m_customSurfaceDirty = false;
     }
 
     std::vector<TilePayload> batch;
@@ -452,23 +483,30 @@ bool CanvasDocument::setPaperVisible(bool visible) {
 
 void CanvasDocument::setPaperSurface(PaperSurfaceType type, double scale, double strength) {
     const std::string nextType = toString(type);
-    const double nextScale = std::clamp(scale, 0.25, 3.0);
+    const double nextScale = std::clamp(scale, 0.1, 8.0);
     const double nextStrength = std::clamp(strength, 0.0, 1.0);
+    const SurfacePhysicalProps phys = defaultPhysicalProps(type);
     if (m_meta.paperSurface == nextType &&
         std::abs(m_meta.paperGrainScale - nextScale) < 1e-4 &&
-        std::abs(m_meta.paperGrainStrength - nextStrength) < 1e-4) {
+        std::abs(m_meta.paperGrainStrength - nextStrength) < 1e-4 &&
+        std::abs(m_meta.paperPorosity - phys.porosity) < 1e-4 &&
+        std::abs(m_meta.paperAbsorption - phys.absorption) < 1e-4 &&
+        std::abs(m_meta.paperRoughness - phys.roughness) < 1e-4) {
         return;
     }
     m_meta.paperSurface = nextType;
     m_meta.paperGrainScale = nextScale;
     m_meta.paperGrainStrength = nextStrength;
+    m_meta.paperPorosity = phys.porosity;
+    m_meta.paperAbsorption = phys.absorption;
+    m_meta.paperRoughness = phys.roughness;
     m_metadataDirty = true;
     m_hasUnsavedChanges = true;
     markAllCompositeDirty();
 }
 
 void CanvasDocument::setPaperCalibration(double scale, double strength, double contrast, double brightness) {
-    const double nextScale = std::clamp(scale, 0.25, 3.0);
+    const double nextScale = std::clamp(scale, 0.1, 8.0);
     const double nextStrength = std::clamp(strength, 0.0, 1.0);
     const double nextContrast = std::clamp(contrast, 0.25, 2.5);
     const double nextBrightness = std::clamp(brightness, -0.5, 0.5);
@@ -482,6 +520,83 @@ void CanvasDocument::setPaperCalibration(double scale, double strength, double c
     m_meta.paperGrainStrength = nextStrength;
     m_meta.paperContrast = nextContrast;
     m_meta.paperBrightness = nextBrightness;
+    m_metadataDirty = true;
+    m_hasUnsavedChanges = true;
+    markAllCompositeDirty();
+}
+
+void CanvasDocument::setPaperParams(const SurfaceParams& params) {
+    m_meta.paperSurface = toString(params.type);
+    m_meta.paperGrainScale = std::clamp(params.scale, 0.1, 8.0);
+    m_meta.paperGrainStrength = std::clamp(params.strength, 0.0, 1.0);
+    m_meta.paperContrast = std::clamp(params.contrast, 0.25, 2.5);
+    m_meta.paperBrightness = std::clamp(params.brightness, -0.5, 0.5);
+    m_meta.paperRotationDeg = params.rotationDeg;
+    m_meta.paperOffsetX = params.offsetX;
+    m_meta.paperOffsetY = params.offsetY;
+    m_meta.paperInvert = params.invert;
+    m_meta.paperPorosity = std::clamp(params.porosity, 0.0, 1.0);
+    m_meta.paperAbsorption = std::clamp(params.absorption, 0.0, 1.0);
+    m_meta.paperRoughness = std::clamp(params.roughness, 0.0, 1.0);
+    m_metadataDirty = true;
+    m_hasUnsavedChanges = true;
+    markAllCompositeDirty();
+}
+
+SurfaceParams CanvasDocument::paperParams() const noexcept {
+    SurfaceParams p{};
+    p.type = paperSurfaceFromString(m_meta.paperSurface);
+    p.scale = m_meta.paperGrainScale;
+    p.rotationDeg = m_meta.paperRotationDeg;
+    p.offsetX = m_meta.paperOffsetX;
+    p.offsetY = m_meta.paperOffsetY;
+    p.strength = m_meta.paperGrainStrength;
+    p.contrast = m_meta.paperContrast;
+    p.brightness = m_meta.paperBrightness;
+    p.invert = m_meta.paperInvert;
+    p.porosity = m_meta.paperPorosity;
+    p.absorption = m_meta.paperAbsorption;
+    p.roughness = m_meta.paperRoughness;
+    return p;
+}
+
+bool CanvasDocument::setCustomPaperTexture(int width,
+                                           int height,
+                                           const std::vector<float>& grayscale01,
+                                           const std::string& name,
+                                           bool makeSeamless) {
+    if (!m_surfaceSystem.setCustomTexture(width, height, grayscale01, name, makeSeamless)) {
+        return false;
+    }
+    m_meta.paperSurface = toString(PaperSurfaceType::CustomTexture);
+    m_meta.customSurfaceWidth = m_surfaceSystem.customTextureWidth();
+    m_meta.customSurfaceHeight = m_surfaceSystem.customTextureHeight();
+    m_meta.customSurfaceName = m_surfaceSystem.customTextureName();
+    m_customSurfaceDirty = true;
+    m_metadataDirty = true;
+    m_hasUnsavedChanges = true;
+    markAllCompositeDirty();
+    return true;
+}
+
+void CanvasDocument::clearCustomPaperTexture() {
+    m_surfaceSystem.clearCustomTexture();
+    m_meta.customSurfaceWidth = 0;
+    m_meta.customSurfaceHeight = 0;
+    m_meta.customSurfaceName.clear();
+    if (paperSurfaceType() == PaperSurfaceType::CustomTexture) {
+        m_meta.paperSurface = toString(PaperSurfaceType::None);
+    }
+    m_customSurfaceDirty = true;
+    m_metadataDirty = true;
+    m_hasUnsavedChanges = true;
+    markAllCompositeDirty();
+}
+
+void CanvasDocument::setWorkingColorSpace(WorkingColorSpace cs) {
+    const std::string next = toString(cs);
+    if (m_meta.workingColorSpace == next) return;
+    m_meta.workingColorSpace = next;
     m_metadataDirty = true;
     m_hasUnsavedChanges = true;
     markAllCompositeDirty();
@@ -829,12 +944,7 @@ bool CanvasDocument::beginStroke(BrushEngine& engine, const NormalizedInputSampl
         m_strokeInProgress = false;
         return false;
     }
-    engine.setPaperSurface(&m_surfaceSystem,
-                           paperSurfaceType(),
-                           m_meta.paperGrainScale,
-                           m_meta.paperGrainStrength,
-                           m_meta.paperContrast,
-                           m_meta.paperBrightness);
+    engine.setPaperSurfaceParams(&m_surfaceSystem, paperParams());
     m_strokeInProgress = true;
     m_strokeLayerId = layer->node.id;
     m_ruler.beginStroke(firstSample.docX, firstSample.docY, m_rulerPathsScratch);
@@ -849,12 +959,7 @@ bool CanvasDocument::continueStroke(BrushEngine& engine, const NormalizedInputSa
     }
     auto* layer = findLayer(m_strokeLayerId);
     if (!layer || !layer->surface) return false;
-    engine.setPaperSurface(&m_surfaceSystem,
-                           paperSurfaceType(),
-                           m_meta.paperGrainScale,
-                           m_meta.paperGrainStrength,
-                           m_meta.paperContrast,
-                           m_meta.paperBrightness);
+    engine.setPaperSurfaceParams(&m_surfaceSystem, paperParams());
     m_ruler.mapStrokePoint(sample.docX, sample.docY, m_rulerPathsScratch);
     engine.continueStrokeMulti(*layer->surface, sample, m_rulerPathsScratch, &m_composite);
     markLayerTilesForRecomposite(*layer->surface);
@@ -1047,7 +1152,10 @@ void CanvasDocument::blendLayerIntoTile(std::uint8_t* dst,
 
     const int tileOriginX = col * kTileSize;
     const int tileOriginY = row * kTileSize;
+    const SurfaceParams curPaperParams = paperParams();
     const double visualPaperStrength = std::clamp(m_meta.paperGrainStrength * 0.10, 0.0, 0.12);
+    const bool linearWorking = (m_meta.pixelFormat == PixelFormat::RGBA16F ||
+                                workingColorSpace() == WorkingColorSpace::Linear);
 
     for (int y = ry0; y < ry1; ++y) {
         const std::size_t rowOff = static_cast<std::size_t>(y) * kTileSize;
@@ -1063,7 +1171,6 @@ void CanvasDocument::blendLayerIntoTile(std::uint8_t* dst,
                 if (clipAlpha <= 0.001f) continue;
                 aSrc *= clipAlpha;
             }
-            const float invA = 1.0f - aSrc;
 
             float sr = static_cast<float>(src[off + 0]);
             float sg = static_cast<float>(src[off + 1]);
@@ -1075,37 +1182,17 @@ void CanvasDocument::blendLayerIntoTile(std::uint8_t* dst,
                 sb = sb * 0.35f + ghostB * 0.65f;
             } else if (applyPaperToothOnBg) {
                 const ColorRGBA8 shaded = m_surfaceSystem.applySubtlePaperGrain(
-                    paperType,
+                    curPaperParams,
                     tileOriginX + x,
                     docY,
                     ColorRGBA8{src[off + 0], src[off + 1], src[off + 2], src[off + 3]},
-                    visualPaperStrength,
-                    m_meta.paperGrainScale,
-                    m_meta.paperContrast,
-                    m_meta.paperBrightness);
+                    visualPaperStrength);
                 sr = static_cast<float>(shaded.r);
                 sg = static_cast<float>(shaded.g);
                 sb = static_cast<float>(shaded.b);
             }
 
-            const float dr = static_cast<float>(dst[off + 0]);
-            const float dg = static_cast<float>(dst[off + 1]);
-            const float db = static_cast<float>(dst[off + 2]);
-
-            if (bm == BlendMode::Multiply) {
-                sr = (sr * dr) * (1.0f / 255.0f);
-                sg = (sg * dg) * (1.0f / 255.0f);
-                sb = (sb * db) * (1.0f / 255.0f);
-            } else if (bm == BlendMode::Add) {
-                sr = std::min(255.0f, sr + dr);
-                sg = std::min(255.0f, sg + dg);
-                sb = std::min(255.0f, sb + db);
-            }
-
-            dst[off + 0] = static_cast<std::uint8_t>(std::lround(dr * invA + sr * aSrc));
-            dst[off + 1] = static_cast<std::uint8_t>(std::lround(dg * invA + sg * aSrc));
-            dst[off + 2] = static_cast<std::uint8_t>(std::lround(db * invA + sb * aSrc));
-            dst[off + 3] = 255;
+            color::compositeLayerRgba8(bm, dst + off, sr, sg, sb, aSrc, linearWorking);
         }
     }
 }

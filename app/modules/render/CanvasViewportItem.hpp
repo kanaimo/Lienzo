@@ -37,6 +37,7 @@ class CanvasViewportItem : public QQuickItem {
     // Estación de Herramienta (Pincel v2) y Estación de Pintura (Color/Opacidad/Flujo)
     Q_PROPERTY(int activePresetIndex READ activePresetIndex NOTIFY brushChanged)
     Q_PROPERTY(QVariantList presetsModel READ presetsModel NOTIFY brushChanged)
+    Q_PROPERTY(QVariantList brushGroupsModel READ brushGroupsModel NOTIFY brushChanged)
     Q_PROPERTY(qreal brushSizePx READ brushSizePx WRITE setBrushSize NOTIFY brushChanged)
     Q_PROPERTY(qreal brushOpacity READ brushOpacity WRITE setBrushOpacity NOTIFY brushChanged)
     Q_PROPERTY(qreal brushFlow READ brushFlow WRITE setBrushFlow NOTIFY brushChanged)
@@ -47,6 +48,7 @@ class CanvasViewportItem : public QQuickItem {
     Q_PROPERTY(QVariantList recentBrushes READ recentBrushes NOTIFY brushChanged)
     Q_PROPERTY(QVariantMap activeBrushDetails READ activeBrushDetails NOTIFY brushChanged)
     Q_PROPERTY(QVariantList pendingImportBatch READ pendingImportBatch NOTIFY pendingImportBatchChanged)
+    Q_PROPERTY(QString pendingImportGroup READ pendingImportGroup NOTIFY pendingImportBatchChanged)
 
     // Papel y Superficie Física anclada al documento (Doc 05)
     Q_PROPERTY(int paperSurfaceType READ paperSurfaceType NOTIFY documentChanged)
@@ -139,6 +141,7 @@ public:
     // Pincel y Pintura
     int activePresetIndex() const noexcept { return m_activePresetIndex; }
     QVariantList presetsModel() const;
+    QVariantList brushGroupsModel() const;
     qreal brushSizePx() const noexcept { return m_activeBrushSizePx; }
     qreal brushOpacity() const noexcept { return m_activeOpacity; }
     qreal brushFlow() const noexcept { return m_activeFlow; }
@@ -149,6 +152,7 @@ public:
     QVariantList recentBrushes() const { return m_recentBrushes; }
     QVariantMap activeBrushDetails() const;
     QVariantList pendingImportBatch() const;
+    QString pendingImportGroup() const;
 
     Q_INVOKABLE void setBrushSize(qreal px);
     Q_INVOKABLE void setBrushOpacity(qreal opacity);
@@ -160,9 +164,11 @@ public:
     Q_INVOKABLE void setBrushColorRgb(int r, int g, int b);
     Q_INVOKABLE void setBrushColorHsv(qreal hDeg, qreal s, qreal v);
     Q_INVOKABLE void recordColorInHistory(const QColor& c);
-    Q_INVOKABLE bool importBrushWithDialog();
-    Q_INVOKABLE bool importFromPendingBatch(int index);
-    Q_INVOKABLE int importAllPendingBatch();
+    Q_INVOKABLE bool importBrushWithDialog(const QString& targetGroup = QString());
+    Q_INVOKABLE bool importFromPendingBatch(int index, const QString& targetGroup = QString());
+    Q_INVOKABLE int importAllPendingBatch(const QString& targetGroup = QString());
+    Q_INVOKABLE bool setBrushCategory(int index, const QString& category);
+    Q_INVOKABLE bool deleteBrush(int index);
     Q_INVOKABLE void updateActiveBrushParam(const QString& key, const QVariant& value);
     Q_INVOKABLE void resetActiveBrushToFactory();
     Q_INVOKABLE bool duplicateActiveBrush(const QString& newName);
@@ -394,6 +400,7 @@ private:
     BrushEngine m_brushEngine;
     std::vector<BrushPreset> m_factoryPresets;
     std::vector<BrushPreset> m_presets;
+    QStringList m_deletedFactoryIds;
     BrushImportBatch m_pendingImportBatch;
 
     int m_activePresetIndex = 0;

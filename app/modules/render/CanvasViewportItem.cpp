@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -269,6 +270,9 @@ QJsonObject presetToJson(const BrushPreset& p) {
     o.insert(QStringLiteral("pressureToSize"), curveToJson(p.pressureToSize));
     o.insert(QStringLiteral("pressureToOpacity"), curveToJson(p.pressureToOpacity));
     o.insert(QStringLiteral("pressureToFlow"), curveToJson(p.pressureToFlow));
+    o.insert(QStringLiteral("tiltToSize"), curveToJson(p.tiltToSize));
+    o.insert(QStringLiteral("velocityToSize"), curveToJson(p.velocityToSize));
+    o.insert(QStringLiteral("seed"), QString::number(p.seed));
     return o;
 }
 
@@ -280,9 +284,9 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     p.category = o.value(QStringLiteral("category")).toString(QStringLiteral("Personalizado")).toStdString();
     p.backendType = o.value(QStringLiteral("backendType")).toString(QStringLiteral("UserSavedV3")).toStdString();
     p.family = static_cast<BrushFamily>(std::clamp(o.value(QStringLiteral("family")).toInt(0), 0, 5));
-    p.baseSizePx = std::clamp(o.value(QStringLiteral("baseSizePx")).toDouble(18.0), 1.0, 240.0);
-    p.opacity = std::clamp(o.value(QStringLiteral("opacity")).toDouble(1.0), 0.05, 1.0);
-    p.flow = std::clamp(o.value(QStringLiteral("flow")).toDouble(1.0), 0.05, 1.0);
+    p.baseSizePx = std::clamp(o.value(QStringLiteral("baseSizePx")).toDouble(18.0), 1.0, 1000.0);
+    p.opacity = std::clamp(o.value(QStringLiteral("opacity")).toDouble(1.0), 0.01, 1.0);
+    p.flow = std::clamp(o.value(QStringLiteral("flow")).toDouble(1.0), 0.01, 1.0);
     p.spacingRatio = std::clamp(o.value(QStringLiteral("spacingRatio")).toDouble(0.12), 0.02, 1.5);
     p.hardness = std::clamp(o.value(QStringLiteral("hardness")).toDouble(0.85), 0.02, 1.0);
     p.angleDeg = std::clamp(o.value(QStringLiteral("angleDeg")).toDouble(0.0), -180.0, 180.0);
@@ -375,6 +379,22 @@ BrushPreset presetFromJson(const QJsonObject& o) {
     curveFromJson(o.value(QStringLiteral("pressureToSize")).toObject(), p.pressureToSize);
     curveFromJson(o.value(QStringLiteral("pressureToOpacity")).toObject(), p.pressureToOpacity);
     curveFromJson(o.value(QStringLiteral("pressureToFlow")).toObject(), p.pressureToFlow);
+    if (o.contains(QStringLiteral("tiltToSize"))) {
+        curveFromJson(o.value(QStringLiteral("tiltToSize")).toObject(), p.tiltToSize);
+    }
+    if (o.contains(QStringLiteral("velocityToSize"))) {
+        curveFromJson(o.value(QStringLiteral("velocityToSize")).toObject(), p.velocityToSize);
+    }
+    if (o.contains(QStringLiteral("seed"))) {
+        const QJsonValue sv = o.value(QStringLiteral("seed"));
+        if (sv.isString()) {
+            bool ok = false;
+            const std::uint64_t parsed = sv.toString().toULongLong(&ok);
+            if (ok) p.seed = parsed;
+        } else if (sv.isDouble() && sv.toDouble() >= 0.0) {
+            p.seed = static_cast<std::uint64_t>(sv.toDouble());
+        }
+    }
     return p;
 }
 
@@ -1066,14 +1086,39 @@ QVariantList CanvasViewportItem::presetsModel() const {
         m.insert(QStringLiteral("index"), i);
         m.insert(QStringLiteral("id"), QString::fromStdString(p.id));
         m.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+        const QString cat = QString::fromStdString(p.category).trimmed();
+        m.insert(QStringLiteral("category"), cat.isEmpty() ? QStringLiteral("Usuario") : cat);
         m.insert(QStringLiteral("family"), QString::fromLatin1(toString(p.family)));
+        m.insert(QStringLiteral("isFactory"), isFactoryPresetId(p.id));
+        out.push_back(m);
+    }
+    return out;
+}
+
+QVariantList CanvasViewportItem::brushGroupsModel() const {
+    QStringList order;
+    QHash<QString, int> counts;
+    for (const auto& p : m_presets) {
+        QString cat = QString::fromStdString(p.category).trimmed();
+        if (cat.isEmpty()) cat = QStringLiteral("Usuario");
+        if (!counts.contains(cat)) {
+            order.push_back(cat);
+            counts.insert(cat, 0);
+        }
+        counts[cat] = counts.value(cat) + 1;
+    }
+    QVariantList out;
+    for (const QString& name : order) {
+        QVariantMap m;
+        m.insert(QStringLiteral("name"), name);
+        m.insert(QStringLiteral("count"), counts.value(name));
         out.push_back(m);
     }
     return out;
 }
 
 void CanvasViewportItem::setBrushSize(qreal px) {
-    const qreal clamped = std::clamp(px, 1.0, 240.0);
+    const qreal clamped = std::clamp(px, 1.0, 1000.0);
     if (qFuzzyCompare(m_activeBrushSizePx, clamped)) return;
     m_activeBrushSizePx = clamped;
     applyCurrentPreset();
@@ -1081,7 +1126,7 @@ void CanvasViewportItem::setBrushSize(qreal px) {
 }
 
 void CanvasViewportItem::setBrushOpacity(qreal opacity) {
-    const qreal clamped = std::clamp(opacity, 0.05, 1.0);
+    const qreal clamped = std::clamp(opacity, 0.01, 1.0);
     if (qFuzzyCompare(m_activeOpacity, clamped)) return;
     m_activeOpacity = clamped;
     applyCurrentPreset();
@@ -1089,7 +1134,7 @@ void CanvasViewportItem::setBrushOpacity(qreal opacity) {
 }
 
 void CanvasViewportItem::setBrushFlow(qreal flow) {
-    const qreal clamped = std::clamp(flow, 0.05, 1.0);
+    const qreal clamped = std::clamp(flow, 0.01, 1.0);
     if (qFuzzyCompare(m_activeFlow, clamped)) return;
     m_activeFlow = clamped;
     applyCurrentPreset();
@@ -1246,11 +1291,30 @@ void CanvasViewportItem::loadUserPresetsFromDisk() {
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
     if (!doc.isObject()) return;
-    const QJsonArray arr = doc.object().value(QStringLiteral("presets")).toArray();
+    const QJsonObject rootObj = doc.object();
+
+    m_deletedFactoryIds.clear();
+    const QJsonArray delArr = rootObj.value(QStringLiteral("deletedFactoryIds")).toArray();
+    for (const auto& v : delArr) {
+        const QString id = v.toString().trimmed();
+        if (!id.isEmpty() && !m_deletedFactoryIds.contains(id)) {
+            m_deletedFactoryIds.push_back(id);
+        }
+    }
+    if (!m_deletedFactoryIds.isEmpty()) {
+        m_presets.erase(
+            std::remove_if(m_presets.begin(), m_presets.end(), [this](const BrushPreset& p) {
+                return m_deletedFactoryIds.contains(QString::fromStdString(p.id));
+            }),
+            m_presets.end());
+    }
+
+    const QJsonArray arr = rootObj.value(QStringLiteral("presets")).toArray();
     for (const auto& v : arr) {
         if (!v.isObject()) continue;
         BrushPreset loaded = presetFromJson(v.toObject());
         if (loaded.id.empty()) continue;
+        if (loaded.category.empty()) loaded.category = "Usuario";
         bool updatedFactory = false;
         for (auto& existing : m_presets) {
             if (existing.id == loaded.id) {
@@ -1259,9 +1323,14 @@ void CanvasViewportItem::loadUserPresetsFromDisk() {
                 break;
             }
         }
-        if (!updatedFactory) {
+        if (!updatedFactory && !m_deletedFactoryIds.contains(QString::fromStdString(loaded.id))) {
             m_presets.push_back(std::move(loaded));
         }
+    }
+
+    if (m_presets.empty()) {
+        m_deletedFactoryIds.clear();
+        m_presets = m_factoryPresets;
     }
 }
 
@@ -1269,13 +1338,27 @@ void CanvasViewportItem::saveUserPresetsToDisk() const {
     if (m_primaryOwner) return;
     QJsonArray arr;
     for (const auto& p : m_presets) {
-        if (!isFactoryPresetId(p.id)) {
+        bool shouldSave = !isFactoryPresetId(p.id);
+        if (!shouldSave) {
+            for (const auto& fp : m_factoryPresets) {
+                if (fp.id == p.id && fp.category != p.category) {
+                    shouldSave = true;
+                    break;
+                }
+            }
+        }
+        if (shouldSave) {
             arr.append(presetToJson(p));
         }
+    }
+    QJsonArray delArr;
+    for (const QString& id : m_deletedFactoryIds) {
+        delArr.append(id);
     }
     QJsonObject root;
     root.insert(QStringLiteral("version"), 3);
     root.insert(QStringLiteral("presets"), arr);
+    root.insert(QStringLiteral("deletedFactoryIds"), delArr);
     QFile f(userPresetsFilePath());
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
@@ -1370,13 +1453,13 @@ void CanvasViewportItem::updateActiveBrushParam(const QString& key, const QVaria
     auto& p = m_presets[static_cast<std::size_t>(m_activePresetIndex)];
 
     if (key == QStringLiteral("baseSizePx")) {
-        m_activeBrushSizePx = std::clamp(value.toDouble(), 1.0, 240.0);
+        m_activeBrushSizePx = std::clamp(value.toDouble(), 1.0, 1000.0);
         p.baseSizePx = m_activeBrushSizePx;
     } else if (key == QStringLiteral("opacity")) {
-        m_activeOpacity = std::clamp(value.toDouble(), 0.05, 1.0);
+        m_activeOpacity = std::clamp(value.toDouble(), 0.01, 1.0);
         p.opacity = m_activeOpacity;
     } else if (key == QStringLiteral("flow")) {
-        m_activeFlow = std::clamp(value.toDouble(), 0.05, 1.0);
+        m_activeFlow = std::clamp(value.toDouble(), 0.01, 1.0);
         p.flow = m_activeFlow;
     } else if (key == QStringLiteral("hardness")) {
         m_activeHardness = std::clamp(value.toDouble(), 0.02, 1.0);
@@ -1559,6 +1642,11 @@ bool CanvasViewportItem::duplicateActiveBrush(const QString& newName) {
     return true;
 }
 
+QString CanvasViewportItem::pendingImportGroup() const {
+    const QString g = QString::fromStdString(m_pendingImportBatch.groupName).trimmed();
+    return g.isEmpty() ? QStringLiteral("Usuario") : g;
+}
+
 QVariantList CanvasViewportItem::pendingImportBatch() const {
     QVariantList out;
     for (int i = 0; i < static_cast<int>(m_pendingImportBatch.presets.size()); ++i) {
@@ -1566,6 +1654,7 @@ QVariantList CanvasViewportItem::pendingImportBatch() const {
         QVariantMap m;
         m.insert(QStringLiteral("index"), i);
         m.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+        m.insert(QStringLiteral("category"), QString::fromStdString(p.category.empty() ? "Usuario" : p.category));
         m.insert(QStringLiteral("family"), QString::fromLatin1(toString(p.family)));
         m.insert(QStringLiteral("sizePx"), std::round(p.baseSizePx));
         m.insert(QStringLiteral("hasCustomTip"), p.customTipWidth > 0 && p.customTipHeight > 0);
@@ -1577,9 +1666,15 @@ QVariantList CanvasViewportItem::pendingImportBatch() const {
     return out;
 }
 
-bool CanvasViewportItem::importFromPendingBatch(int index) {
+bool CanvasViewportItem::importFromPendingBatch(int index, const QString& targetGroup) {
     if (index < 0 || index >= static_cast<int>(m_pendingImportBatch.presets.size())) return false;
     BrushPreset p = m_pendingImportBatch.presets[static_cast<std::size_t>(index)];
+    const QString overrideGroup = targetGroup.trimmed();
+    if (!overrideGroup.isEmpty()) {
+        p.category = overrideGroup.toStdString();
+    } else if (p.category.empty()) {
+        p.category = pendingImportGroup().toStdString();
+    }
     m_presets.push_back(p);
     saveUserPresetsToDisk();
     selectPreset(static_cast<int>(m_presets.size()) - 1);
@@ -1588,32 +1683,107 @@ bool CanvasViewportItem::importFromPendingBatch(int index) {
         m_lastExchangeReport = brushReportToVariantMap(m_pendingImportBatch.reports[static_cast<std::size_t>(index)]);
         emit exchangeReportReady();
     }
-    m_statusText = QStringLiteral("Importado pincel: %1").arg(QString::fromStdString(p.name));
+    m_statusText = QStringLiteral("Importado en «%1»: %2")
+                       .arg(QString::fromStdString(p.category))
+                       .arg(QString::fromStdString(p.name));
     emit brushChanged();
     emit telemetryChanged();
     return true;
 }
 
-int CanvasViewportItem::importAllPendingBatch() {
+int CanvasViewportItem::importAllPendingBatch(const QString& targetGroup) {
     if (m_pendingImportBatch.presets.empty()) return 0;
+    const QString overrideGroup = targetGroup.trimmed();
+    const QString resolvedGroup = overrideGroup.isEmpty() ? pendingImportGroup() : overrideGroup;
     const int firstNewIndex = static_cast<int>(m_presets.size());
     int count = 0;
-    for (const auto& p : m_pendingImportBatch.presets) {
-        m_presets.push_back(p);
+    for (auto p : m_pendingImportBatch.presets) {
+        if (!overrideGroup.isEmpty() || p.category.empty()) {
+            p.category = resolvedGroup.toStdString();
+        }
+        m_presets.push_back(std::move(p));
         ++count;
     }
     m_pendingImportBatch.presets.clear();
     m_pendingImportBatch.reports.clear();
+    m_pendingImportBatch.groupName.clear();
     saveUserPresetsToDisk();
     selectPreset(firstNewIndex);
     emit pendingImportBatchChanged();
-    m_statusText = QStringLiteral("Importados %1 pinceles al estudio").arg(count);
+    m_statusText = QStringLiteral("Importados %1 pinceles en «%2»")
+                       .arg(count)
+                       .arg(resolvedGroup);
     emit brushChanged();
     emit telemetryChanged();
     return count;
 }
 
-bool CanvasViewportItem::importBrushWithDialog() {
+bool CanvasViewportItem::setBrushCategory(int index, const QString& category) {
+    if (index < 0 || index >= static_cast<int>(m_presets.size())) return false;
+    QString clean = category.trimmed();
+    if (clean.isEmpty()) clean = QStringLiteral("Usuario");
+    auto& p = m_presets[static_cast<std::size_t>(index)];
+    p.category = clean.toStdString();
+    saveUserPresetsToDisk();
+    m_statusText = QStringLiteral("Pincel «%1» movido a «%2»")
+                       .arg(QString::fromStdString(p.name))
+                       .arg(clean);
+    emit brushChanged();
+    emit telemetryChanged();
+    return true;
+}
+
+bool CanvasViewportItem::deleteBrush(int index) {
+    if (index < 0 || index >= static_cast<int>(m_presets.size())) return false;
+    if (m_presets.size() <= 1) {
+        m_statusText = QStringLiteral("Debe permanecer al menos un pincel activo");
+        emit telemetryChanged();
+        return false;
+    }
+
+    const BrushPreset removed = m_presets[static_cast<std::size_t>(index)];
+    const QString removedId = QString::fromStdString(removed.id);
+    const QString removedName = QString::fromStdString(removed.name);
+    if (isFactoryPresetId(removed.id) && !m_deletedFactoryIds.contains(removedId)) {
+        m_deletedFactoryIds.push_back(removedId);
+    }
+
+    m_presets.erase(m_presets.begin() + index);
+
+    QVariantList updatedRecent;
+    for (const auto& rv : m_recentBrushes) {
+        const int idx = rv.toInt();
+        if (idx == index) continue;
+        updatedRecent.push_back(idx > index ? (idx - 1) : idx);
+    }
+    m_recentBrushes = updatedRecent;
+
+    if (m_activePresetIndex == index) {
+        m_activePresetIndex = std::clamp(index, 0, static_cast<int>(m_presets.size()) - 1);
+    } else if (m_activePresetIndex > index) {
+        --m_activePresetIndex;
+    }
+    if (m_recentBrushes.isEmpty()) {
+        m_recentBrushes.prepend(m_activePresetIndex);
+    }
+
+    const auto& cur = m_presets[static_cast<std::size_t>(m_activePresetIndex)];
+    m_activeBrushSizePx = cur.baseSizePx;
+    m_activeOpacity = cur.opacity;
+    m_activeFlow = cur.flow;
+    m_activeHardness = cur.hardness;
+    m_eraserMode = cur.isEraser;
+    m_eyedropperMode = false;
+
+    applyCurrentPreset();
+    saveUserPresetsToDisk();
+    m_statusText = QStringLiteral("Pincel eliminado: %1").arg(removedName);
+    emit brushChanged();
+    emit telemetryChanged();
+    return true;
+}
+
+bool CanvasViewportItem::importBrushWithDialog(const QString& targetGroup) {
     m_autosaveTimer.stop();
     const QString path = NativeFileDialogs::openBrushFile(window());
     m_autosaveTimer.start();
@@ -1633,16 +1803,29 @@ bool CanvasViewportItem::importBrushWithDialog() {
         return false;
     }
 
+    const QString overrideGroup = targetGroup.trimmed();
+    if (!overrideGroup.isEmpty()) {
+        batch.groupName = overrideGroup.toStdString();
+        for (auto& pr : batch.presets) {
+            pr.category = batch.groupName;
+        }
+    }
+
     if (batch.presets.size() == 1) {
+        BrushPreset single = std::move(batch.presets.front());
+        if (single.category.empty()) single.category = "Usuario";
         const PresetCompatibilityReport rep =
             !batch.reports.empty() ? batch.reports.front() : PresetCompatibilityReport{true};
         m_lastExchangeReport = brushReportToVariantMap(rep);
         emit exchangeReportReady();
 
-        m_presets.push_back(std::move(batch.presets.front()));
+        const QString groupLabel = QString::fromStdString(single.category);
+        m_presets.push_back(std::move(single));
         saveUserPresetsToDisk();
         selectPreset(static_cast<int>(m_presets.size()) - 1);
-        m_statusText = QStringLiteral("Pincel importado: %1").arg(QString::fromStdString(rep.presetName));
+        m_statusText = QStringLiteral("Pincel importado en «%1»: %2")
+                           .arg(groupLabel)
+                           .arg(QString::fromStdString(rep.presetName));
         emit brushChanged();
         emit telemetryChanged();
         return true;
@@ -1651,7 +1834,8 @@ bool CanvasViewportItem::importBrushWithDialog() {
     m_pendingImportBatch = std::move(batch);
     emit pendingImportBatchChanged();
     emit brushPackReady();
-    m_statusText = QStringLiteral("Paquete %1 con %2 pinceles listo")
+    m_statusText = QStringLiteral("Paquete «%1» (%2) con %3 pinceles listo")
+                       .arg(pendingImportGroup())
                        .arg(QString::fromStdString(m_pendingImportBatch.sourceFormat))
                        .arg(m_pendingImportBatch.presets.size());
     emit telemetryChanged();
@@ -1697,7 +1881,7 @@ bool CanvasViewportItem::paperVisible() const noexcept {
 }
 
 void CanvasViewportItem::setPaperSurface(int type) {
-    const int clamped = std::clamp(type, 0, 4);
+    const int clamped = std::clamp(type, 0, 5);
     auto& doc = activeDoc();
     doc.setPaperSurface(static_cast<PaperSurfaceType>(clamped),
                         doc.paperGrainScale(),
@@ -2608,9 +2792,8 @@ void CanvasViewportItem::cycleLayerBlendMode(quint64 layerId) {
     auto& doc = activeDoc();
     const auto* l = doc.findLayer(layerId);
     if (!l) return;
-    BlendMode next = BlendMode::Normal;
-    if (l->node.blendMode == BlendMode::Normal) next = BlendMode::Multiply;
-    else if (l->node.blendMode == BlendMode::Multiply) next = BlendMode::Add;
+    const int nextIdx = (static_cast<int>(l->node.blendMode) + 1) % 10;
+    const BlendMode next = static_cast<BlendMode>(nextIdx);
     if (doc.setLayerBlendMode(layerId, next)) {
         triggerCompositeSync(true);
         emit layersChanged();

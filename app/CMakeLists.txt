@@ -76,6 +76,7 @@ endif()
 # 2. Módulos C++20 puros del núcleo (0 dependencias de Qt)
 add_library(studio_input STATIC
     modules/core/Types.hpp
+    modules/core/ColorSpace.hpp
     modules/input/InputTypes.hpp
     modules/input/InputNormalizer.hpp
     modules/input/InputNormalizer.cpp
@@ -91,6 +92,8 @@ target_include_directories(studio_geometry PUBLIC modules)
 add_library(studio_surface STATIC
     modules/surface/SurfaceSystem.hpp
     modules/surface/SurfaceSystem.cpp
+    modules/surface/MaterialInteraction.hpp
+    modules/surface/MaterialInteraction.cpp
 )
 target_include_directories(studio_surface PUBLIC modules)
 target_link_libraries(studio_surface PUBLIC studio_input)
@@ -103,6 +106,7 @@ target_include_directories(studio_tiles PUBLIC modules)
 target_link_libraries(studio_tiles PUBLIC studio_input)
 
 add_library(studio_brush STATIC
+    modules/brush/BrushModel.hpp
     modules/brush/BrushPreset.hpp
     modules/brush/BrushEngine.hpp
     modules/brush/BrushEngine.cpp

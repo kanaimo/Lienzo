@@ -66,9 +66,19 @@ public:
     const std::string& currentFilePath() const noexcept { return m_currentFilePath; }
     bool hasUnsavedChanges() const noexcept { return m_hasUnsavedChanges; }
 
-    // Superficie física de papel anclada al documento (Doc 05)
+    // Superficie física de papel anclada al documento (Doc 05 + Plan C)
     void setPaperSurface(PaperSurfaceType type, double scale = 1.0, double strength = 0.65);
     void setPaperCalibration(double scale, double strength, double contrast, double brightness);
+    void setPaperParams(const SurfaceParams& params);
+    SurfaceParams paperParams() const noexcept;
+    bool setCustomPaperTexture(int width,
+                               int height,
+                               const std::vector<float>& grayscale01,
+                               const std::string& name = "CustomSurface",
+                               bool makeSeamless = false);
+    void clearCustomPaperTexture();
+    void setWorkingColorSpace(WorkingColorSpace cs);
+    WorkingColorSpace workingColorSpace() const noexcept { return workingColorSpaceFromString(m_meta.workingColorSpace); }
     PaperSurfaceType paperSurfaceType() const noexcept { return paperSurfaceFromString(m_meta.paperSurface); }
     double paperGrainScale() const noexcept { return m_meta.paperGrainScale; }
     double paperGrainStrength() const noexcept { return m_meta.paperGrainStrength; }
@@ -188,6 +198,7 @@ private:
     CanvasStore m_store{32ULL * 1024ULL * 1024ULL};
     std::string m_currentFilePath;
     bool m_metadataDirty = true;
+    bool m_customSurfaceDirty = false;
     bool m_hasUnsavedChanges = false;
     bool m_strokeInProgress = false;
     std::uint64_t m_strokeLayerId = 0;

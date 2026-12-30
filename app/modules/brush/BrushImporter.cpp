@@ -651,6 +651,10 @@ struct AbrSampleTip {
     std::string name;
     int width = 0;
     int height = 0;
+    int originalWidth = 0;
+    int originalHeight = 0;
+    int bitDepth = 8;
+    bool downsampled = false;
     std::vector<float> alpha;
 };
 
@@ -686,7 +690,8 @@ bool isAsciiUuidLike(const std::uint8_t* p, std::size_t n) noexcept {
 void parseAbrSampBlock(const std::uint8_t* block,
                        std::size_t blockLen,
                        std::uint16_t minorVer,
-                       std::vector<AbrSampleTip>& outTips) {
+                       std::vector<AbrSampleTip>& outTips,
+                       int maxDim = 256) {
     std::size_t pos = 0;
     int idx = 0;
     while (pos + 4 <= blockLen) {
@@ -745,7 +750,14 @@ void parseAbrSampBlock(const std::uint8_t* block,
                 if (tableSize + sumRows > rem || (rem - (tableSize + sumRows)) > 16) return false;
             }
 
-            return decodePackBitsAbrImage(item + imgOff, rem, w, h, depth, compr == 1, tip.alpha, tip.width, tip.height);
+            if (decodePackBitsAbrImage(item + imgOff, rem, w, h, depth, compr == 1, tip.alpha, tip.width, tip.height, maxDim)) {
+                tip.originalWidth = w;
+                tip.originalHeight = h;
+                tip.bitDepth = static_cast<int>(depth);
+                tip.downsampled = (tip.width != w || tip.height != h);
+                return true;
+            }
+            return false;
         };
 
         bool decoded = false;
@@ -1092,6 +1104,8 @@ BrushImportBatch BrushImporter::importBatchFromFile(const std::string& filePath)
     batch.success = rep.success;
     batch.errorMessage = rep.errorMessage;
     if (rep.success) {
+        if (single.category.empty()) single.category = "Usuario";
+        batch.groupName = single.category;
         batch.presets.push_back(std::move(single));
         batch.reports.push_back(rep);
     }
@@ -1116,6 +1130,40 @@ BrushImportBatch BrushImporter::importAbrBytes(const std::vector<std::uint8_t>& 
                                                const std::string& fallbackName) {
     BrushImportBatch batch{};
     batch.sourceFormat = "Photoshop Brush (.abr)";
+    auto sanitizePackStem = [](std::string raw) {
+        for (char& ch : raw) {
+            if (ch == '_') ch = ' ';
+        }
+        std::string out;
+        bool prevSpace = false;
+        for (char ch : raw) {
+            const bool isSp = (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n');
+            if (isSp) {
+                if (!prevSpace && !out.empty()) {
+                    out.push_back(' ');
+                    prevSpace = true;
+                }
+            } else {
+                out.push_back(ch);
+                prevSpace = false;
+            }
+        }
+        while (!out.empty() && (out.back() == ' ' || out.back() == '-' || out.back() == '.')) {
+            out.pop_back();
+        }
+        return out;
+    };
+    auto finalizeAbrBatchGroup = [&](BrushImportBatch& b, const std::string& defaultPackLabel) {
+        if (b.presets.size() > 1) {
+            const std::string g = sanitizePackStem(fallbackName);
+            b.groupName = g.empty() ? defaultPackLabel : g;
+        } else {
+            b.groupName = "Usuario";
+        }
+        for (auto& pr : b.presets) {
+            pr.category = b.groupName;
+        }
+    };
 
     if (bytes.size() < 4) {
         batch.errorMessage = "Archivo .abr demasiado pequeño o vacío";
@@ -1205,6 +1253,7 @@ BrushImportBatch BrushImporter::importAbrBytes(const std::vector<std::uint8_t>& 
         }
         batch.success = !batch.presets.empty();
         if (!batch.success) batch.errorMessage = "No se pudieron decodificar pinceles del archivo .abr v1/v2";
+        else finalizeAbrBatchGroup(batch, "Paquete ABR");
         return batch;
     }
 
@@ -1351,6 +1400,8 @@ BrushImportBatch BrushImporter::importAbrBytes(const std::vector<std::uint8_t>& 
     batch.success = !batch.presets.empty();
     if (!batch.success) {
         batch.errorMessage = "No se encontraron puntas ni descriptores de pincel legibles en el archivo .abr";
+    } else {
+        finalizeAbrBatchGroup(batch, "Paquete ABR");
     }
     return batch;
 }
@@ -1365,6 +1416,12 @@ struct TplPattern {
     std::string name;
     int width = 0;
     int height = 0;
+    int originalWidth = 0;
+    int originalHeight = 0;
+    int bitDepth = 8;
+    int colorMode = 1;
+    int channelCount = 1;
+    bool downsampled = false;
     double scaleRatio = 1.0;
     std::vector<float> alpha;
 };
@@ -1417,6 +1474,9 @@ void parseTplPatternBlock(const std::uint8_t* block,
         int validChannels = 0;
         int patW = 0;
         int patH = 0;
+        int origPatW = 0;
+        int origPatH = 0;
+        int patBitDepth = 8;
         double scaleRatio = 1.0;
         for (std::uint32_t ch = 0; ch < readCh && cp + 8 <= patLen; ++ch) {
             const std::uint32_t written = readBe32(pat + cp);
@@ -1447,6 +1507,9 @@ void parseTplPatternBlock(const std::uint8_t* block,
                     accum = std::move(chAlpha);
                     patW = outW;
                     patH = outH;
+                    origPatW = cw;
+                    origPatH = chH;
+                    patBitDepth = static_cast<int>(depth);
                     scaleRatio = chScaleRatio;
                     validChannels = 1;
                 } else if (outW == patW && outH == patH && chAlpha.size() == accum.size()) {
@@ -1468,6 +1531,12 @@ void parseTplPatternBlock(const std::uint8_t* block,
             tp.name = std::move(patName);
             tp.width = patW;
             tp.height = patH;
+            tp.originalWidth = origPatW;
+            tp.originalHeight = origPatH;
+            tp.bitDepth = patBitDepth;
+            tp.colorMode = static_cast<int>(cmode);
+            tp.channelCount = validChannels;
+            tp.downsampled = (patW != origPatW || patH != origPatH);
             tp.scaleRatio = scaleRatio;
             tp.alpha = std::move(accum);
             outPatterns.push_back(std::move(tp));
@@ -1478,6 +1547,7 @@ void parseTplPatternBlock(const std::uint8_t* block,
 struct TplParsedTool {
     std::string name;
     std::string toolClass;
+    std::string groupName;
     double opacity = 1.0;
     double flow = 1.0;
 
@@ -1542,7 +1612,26 @@ struct TplParsedTool {
     double dualScatterRatio = 0.0;
     int dualCount = 1;
     std::string dualSampledUuid;
+
+    // Procedencia de valores originales y claves omitidas/no identificadas (Plan A)
+    double rawDiameterPx = 24.0;
+    double rawOpacity = 1.0;
+    double rawFlow = 1.0;
+    std::vector<RawParamRecord> skippedParams;
 };
+
+bool isKnownUnsupportedTplKey(const std::string& key) noexcept {
+    static const std::array<const char*, 21> kUnsupported = {
+        "useColorDynamics", "clVr", "hue", "saturation", "brightness", "purity",
+        "colorDynamicsPerTip", "Wtdg", "Rpt ", "Nose", "useBrushPose",
+        "smoothing", "smoothingValue", "bristleTip", "useTransfer",
+        "wet", "load", "mix", "cleanBrush", "sampleAllLayers", "angleDynamics"
+    };
+    for (const char* k : kUnsupported) {
+        if (key == k) return true;
+    }
+    return false;
+}
 
 DualBrushMode parsePsDualBlendMode(const std::string& modeTag) noexcept {
     const std::string lo = toLower(trim(modeTag));
@@ -1689,6 +1778,9 @@ private:
                 } else if (scope == "dualBrush" && key == "scatterDynamics") {
                     parseObject(t, "dualScatter");
                 } else {
+                    if (t.skippedParams.size() < 128) {
+                        t.skippedParams.push_back(RawParamRecord{scope, key, type, "Objc"});
+                    }
                     skipObjectBody();
                 }
                 continue;
@@ -1697,10 +1789,14 @@ private:
             if (scope.empty()) {
                 if (key == "Opct" && (type == "long" || type == "doub" || type == "UntF")) {
                     const double v = readNumVal(type);
-                    t.opacity = std::clamp((v > 1.0) ? (v / 100.0) : v, 0.05, 1.0);
+                    const double norm = (v > 1.0) ? (v / 100.0) : v;
+                    t.rawOpacity = norm;
+                    t.opacity = std::clamp(norm, 0.01, 1.0);
                 } else if (key == "flow" && (type == "long" || type == "doub" || type == "UntF")) {
                     const double v = readNumVal(type);
-                    t.flow = std::clamp((v > 1.0) ? (v / 100.0) : v, 0.05, 1.0);
+                    const double norm = (v > 1.0) ? (v / 100.0) : v;
+                    t.rawFlow = norm;
+                    t.flow = std::clamp(norm, 0.01, 1.0);
                 } else if (key == "useTipDynamics" && type == "bool") {
                     t.useTipDynamics = readBool();
                 } else if (key == "useScatter" && type == "bool") {
@@ -1741,12 +1837,25 @@ private:
                     t.textureContrast = std::clamp(1.0 + readNumVal(type) / 100.0, 0.25, 2.5);
                 } else if (key == "textureBrightness" && (type == "long" || type == "doub")) {
                     t.textureBrightness = std::clamp(readNumVal(type) / 200.0, -0.5, 0.5);
+                } else if (type == "TEXT" &&
+                           (key == "group" || key == "Grp " || key == "category" || key == "Cat " ||
+                            key == "pack" || key == "set " || key == "collection" ||
+                            key == "toolGroup" || key == "brushSet")) {
+                    const std::string g = trim(readUtf16());
+                    if (!g.empty() && t.groupName.empty()) {
+                        t.groupName = g;
+                    }
                 } else {
+                    if (t.skippedParams.size() < 128) {
+                        t.skippedParams.push_back(RawParamRecord{scope, key, type, ""});
+                    }
                     skipValue(type);
                 }
             } else if (scope == "Brsh") {
                 if (key == "Dmtr" && (type == "UntF" || type == "doub")) {
-                    t.diameterPx = std::clamp(readNumVal(type), 1.0, 240.0);
+                    const double rawD = readNumVal(type);
+                    t.rawDiameterPx = rawD;
+                    t.diameterPx = std::clamp(rawD, 1.0, 1000.0);
                 } else if (key == "Spcn" && (type == "UntF" || type == "doub")) {
                     t.spacingRatio = std::clamp(readNumVal(type) / 100.0, 0.02, 1.5);
                 } else if (key == "Hrdn" && (type == "UntF" || type == "doub")) {
@@ -1925,6 +2034,131 @@ std::string cleanTplToolName(const std::string& raw) {
     return trim(raw);
 }
 
+std::string sanitizeImportGroupName(const std::string& raw) {
+    std::string s = trim(raw);
+    const auto lower = toLower(s);
+    for (const std::string& ext : {std::string(".tpl"), std::string(".abr"), std::string(".bundle"),
+                                   std::string(".kpp"), std::string(".sut"), std::string(".myb"),
+                                   std::string(".gbr")}) {
+        if (lower.size() > ext.size() && lower.substr(lower.size() - ext.size()) == ext) {
+            s.resize(s.size() - ext.size());
+            break;
+        }
+    }
+    if (s.size() > 4) {
+        const std::string tail = toLower(s.substr(s.size() - 4));
+        if (tail == "_tpl" || tail == " tpl" || tail == "-tpl") {
+            s.resize(s.size() - 4);
+        }
+    }
+    std::string out;
+    out.reserve(s.size());
+    bool prevSpace = false;
+    for (char ch : s) {
+        if (ch == '_' || ch == '\t' || ch == '\r' || ch == '\n') ch = ' ';
+        if (ch == ' ') {
+            if (!prevSpace && !out.empty()) {
+                out.push_back(' ');
+                prevSpace = true;
+            }
+        } else {
+            out.push_back(ch);
+            prevSpace = false;
+        }
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '-' || out.back() == '.')) {
+        out.pop_back();
+    }
+    std::size_t start = 0;
+    while (start < out.size() && (out[start] == ' ' || out[start] == '-' || out[start] == '.')) {
+        ++start;
+    }
+    return out.substr(start);
+}
+
+std::string humanizeCamelPackName(const std::string& raw) {
+    std::string cleaned = sanitizeImportGroupName(raw);
+    std::string out;
+    out.reserve(cleaned.size() + 8);
+    for (std::size_t i = 0; i < cleaned.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(cleaned[i]);
+        if (i > 0 && std::isupper(c)) {
+            const unsigned char prev = static_cast<unsigned char>(cleaned[i - 1]);
+            const bool nextLower = (i + 1 < cleaned.size() &&
+                                    std::islower(static_cast<unsigned char>(cleaned[i + 1])));
+            if (std::islower(prev) || std::isdigit(prev) || (std::isupper(prev) && nextLower)) {
+                if (!out.empty() && out.back() != ' ') out.push_back(' ');
+            }
+        }
+        out.push_back(cleaned[i]);
+    }
+    return sanitizeImportGroupName(out);
+}
+
+std::string inferTplGroupName(const std::vector<TplParsedTool>& tools,
+                              const std::vector<std::size_t>& order,
+                              const std::string& fallbackName) {
+    // 1. Buscar metadato explícito de grupo/categoría/colección en los descriptores .tpl
+    if (!order.empty()) {
+        std::map<std::string, int> explicitCounts;
+        int explicitTotal = 0;
+        for (std::size_t idx : order) {
+            const std::string g = sanitizeImportGroupName(tools[idx].groupName);
+            if (!g.empty()) {
+                explicitCounts[g]++;
+                ++explicitTotal;
+            }
+        }
+        if (explicitTotal > 0) {
+            std::string best;
+            int bestCount = 0;
+            for (const auto& [k, v] : explicitCounts) {
+                if (v > bestCount) { best = k; bestCount = v; }
+            }
+            if (!best.empty() && bestCount * 10 >= explicitTotal * 6) {
+                return best;
+            }
+        }
+
+        // 2. Buscar prefijo de paquete localizado de Photoshop: $$$/Presets/Tools/<PackName>/...
+        std::map<std::string, int> locCounts;
+        int locTotal = 0;
+        constexpr const char* kPrefix = "$$$/Presets/Tools/";
+        const std::size_t kPrefixLen = std::strlen(kPrefix);
+        for (std::size_t idx : order) {
+            const std::string& nm = tools[idx].name;
+            if (nm.rfind(kPrefix, 0) == 0) {
+                const std::size_t slash = nm.find('/', kPrefixLen);
+                if (slash != std::string::npos && slash > kPrefixLen) {
+                    const std::string packRaw = nm.substr(kPrefixLen, slash - kPrefixLen);
+                    const std::string packName = humanizeCamelPackName(packRaw);
+                    if (!packName.empty()) {
+                        locCounts[packName]++;
+                        ++locTotal;
+                    }
+                }
+            }
+        }
+        if (locTotal > 0 && locTotal * 10 >= static_cast<int>(order.size()) * 6) {
+            std::string best;
+            int bestCount = 0;
+            for (const auto& [k, v] : locCounts) {
+                if (v > bestCount) { best = k; bestCount = v; }
+            }
+            if (!best.empty() && bestCount * 10 >= locTotal * 6) {
+                return best;
+            }
+        }
+    }
+
+    // 3. Respaldo determinista: nombre legible del archivo .tpl
+    const std::string stemGroup = sanitizeImportGroupName(fallbackName);
+    if (!stemGroup.empty()) {
+        return stemGroup;
+    }
+    return "Paquete TPL";
+}
+
 } // namespace
 
 BrushImportBatch BrushImporter::importTplFile(const std::string& filePath) {
@@ -1961,7 +2195,7 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         if (pos + secLen > bytes.size()) break;
 
         if (tag == "tpbd") {
-            parseAbrSampBlock(&bytes[pos], secLen, 1, tips);
+            parseAbrSampBlock(&bytes[pos], secLen, 1, tips, 1024);
         } else if (tag == "tppa") {
             parseTplPatternBlock(&bytes[pos], secLen, patterns);
         } else if (tag == "tptp") {
@@ -1997,6 +2231,9 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         return !aLocal && bLocal;
     });
 
+    const std::string resolvedTplGroup = inferTplGroupName(tools, order, fallbackName);
+    batch.groupName = resolvedTplGroup;
+
     std::map<std::string, bool> seenKeys;
     int seq = 0;
     for (std::size_t idx : order) {
@@ -2012,9 +2249,9 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         BrushPreset p{};
         p.id = "imported_tpl_" + std::to_string(++seq);
         p.name = visibleName;
-        p.category = "Importados";
+        p.category = resolvedTplGroup;
         p.backendType = "NativeRasterV3";
-        p.baseSizePx = std::clamp(t.diameterPx, 1.0, 240.0);
+        p.baseSizePx = std::clamp(t.diameterPx, 1.0, 1000.0);
         p.opacity = t.opacity;
         p.flow = t.flow;
         p.spacingRatio = std::clamp(t.spacingRatio, 0.03, 1.5);
@@ -2022,13 +2259,65 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         p.angleDeg = t.angleDeg;
         p.aspectRatio = t.aspectRatio;
 
+        p.provenance.sourceFormat = "Photoshop Tool Preset (.tpl)";
+        p.provenance.sourceName = t.name;
+        p.provenance.sourceUuid = t.sampledUuid;
+        p.provenance.sourceToolClass = t.toolClass;
+        p.surfaceConfig.tipTextureAnchor = SurfaceAnchorMode::StampAnchored;
+        p.surfaceConfig.materialAnchor = t.useTexture
+            ? (t.textureEachTip ? SurfaceAnchorMode::Rolling : SurfaceAnchorMode::DocumentAnchored)
+            : SurfaceAnchorMode::Auto;
+        p.surfaceConfig.documentSupport = DocumentSupportMode::Auto;
+        p.rawSourceParams = t.skippedParams;
+
         PresetCompatibilityReport rep{};
         rep.success = true;
         rep.presetId = p.id;
         rep.presetName = p.name;
-        rep.sourceFormat = "Photoshop Tool Preset (.tpl)";
+        rep.sourceFormat = p.provenance.sourceFormat;
         rep.backendType = p.backendType;
-        rep.conservedParams = {"baseSizePx", "spacingRatio", "hardness", "opacity", "flow"};
+
+        auto auditParam = [&](const std::string& key,
+                              ParamStatus status,
+                              const std::string& rawVal,
+                              const std::string& detail) {
+            ParamCompatibilityEntry e{key, status, rawVal, detail};
+            p.paramAudit.push_back(e);
+            rep.entries.push_back(std::move(e));
+            switch (status) {
+                case ParamStatus::Exact:
+                case ParamStatus::Transformed:
+                    rep.conservedParams.push_back(key);
+                    break;
+                case ParamStatus::Approximated:
+                    rep.approximatedParams.push_back(key);
+                    p.approximatedParams.push_back(key);
+                    break;
+                case ParamStatus::Unsupported:
+                case ParamStatus::Unidentified:
+                    rep.unsupportedParams.push_back(key);
+                    p.unsupportedParams.push_back(key);
+                    break;
+            }
+        };
+
+        const bool sizeClamped = (std::abs(t.rawDiameterPx - p.baseSizePx) > 0.01);
+        auditParam("baseSizePx",
+                   sizeClamped ? ParamStatus::Transformed : ParamStatus::Exact,
+                   std::to_string(t.rawDiameterPx),
+                   sizeClamped ? "Acotado a [1..1000] px" : "Conservado sin transformación");
+        const bool opClamped = (std::abs(t.rawOpacity - p.opacity) > 0.001);
+        auditParam("opacity",
+                   opClamped ? ParamStatus::Transformed : ParamStatus::Exact,
+                   std::to_string(t.rawOpacity),
+                   opClamped ? "Acotado a [0.01..1.0]" : "Conservado");
+        const bool flClamped = (std::abs(t.rawFlow - p.flow) > 0.001);
+        auditParam("flow",
+                   flClamped ? ParamStatus::Transformed : ParamStatus::Exact,
+                   std::to_string(t.rawFlow),
+                   flClamped ? "Acotado a [0.01..1.0]" : "Conservado");
+        auditParam("spacingRatio", ParamStatus::Exact, std::to_string(t.spacingRatio), "Conservado");
+        auditParam("hardness", ParamStatus::Approximated, std::to_string(t.hardness), "LUT smoothstep vs curva PS");
 
         if (t.toolClass == "ErTl") {
             p.isEraser = true;
@@ -2038,12 +2327,13 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.smudgeLength = 0.72;
             p.colorRate = (t.toolClass == "MixB") ? 0.30 : 0.0;
             p.wetDilution = 0.30;
-            rep.approximatedParams.push_back("Mixer/Smudge -> SmudgeMix");
+            auditParam("Mixer/Smudge -> SmudgeMix", ParamStatus::Approximated, t.toolClass,
+                       "Parámetros wet/load/mix aproximados con constantes");
         } else {
             p.family = (t.useTexture || t.useDualBrush) ? BrushFamily::TexturedPencil : BrushFamily::Inking;
         }
 
-        // Vincular punta principal desde tpbd
+        // Vincular punta principal desde tpbd y conservar metadatos originales inmutables
         if (!t.sampledUuid.empty()) {
             const auto it = tipByUuid.find(toLower(t.sampledUuid));
             if (it != tipByUuid.end()) {
@@ -2052,10 +2342,32 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
                 p.customTipWidth = tip.width;
                 p.customTipHeight = tip.height;
                 p.customTipAlpha = tip.alpha;
-                rep.conservedParams.push_back("primaryTip (" + std::to_string(tip.width) + "x" + std::to_string(tip.height) + ")");
+
+                auto blob = std::make_shared<BrushResourceBlob>();
+                blob->id = tip.uuid;
+                blob->name = tip.name;
+                blob->sourceFormat = "Photoshop tpbd";
+                blob->kind = BrushResourceKind::PrimaryTip;
+                blob->format = (tip.bitDepth == 16) ? ResourceFormat::AlphaMask16 : ResourceFormat::AlphaMask8;
+                blob->width = tip.width;
+                blob->height = tip.height;
+                blob->originalWidth = (tip.originalWidth > 0) ? tip.originalWidth : tip.width;
+                blob->originalHeight = (tip.originalHeight > 0) ? tip.originalHeight : tip.height;
+                blob->channelCount = 1;
+                blob->bitDepth = tip.bitDepth;
+                blob->frameCount = 1;
+                blob->downsampled = tip.downsampled;
+                p.originalPrimaryTipResource = std::move(blob);
+
+                auditParam("primaryTip (" + std::to_string(tip.width) + "x" + std::to_string(tip.height) + ")",
+                           tip.downsampled ? ParamStatus::Transformed : ParamStatus::Exact,
+                           std::to_string(p.originalPrimaryTipResource->originalWidth) + "x" +
+                               std::to_string(p.originalPrimaryTipResource->originalHeight),
+                           tip.downsampled ? "Redimensionada por límite de importador tpbd" : "Resolución nativa conservada");
             } else {
                 p.tipKind = (p.aspectRatio < 0.96) ? TipKind::ProceduralEllipse : TipKind::ProceduralCircle;
-                rep.approximatedParams.push_back("UUID de punta principal no encontrado en tpbd");
+                auditParam("primaryTipUuid", ParamStatus::Approximated, t.sampledUuid,
+                           "UUID de punta principal no encontrado en tpbd; respaldo procedural");
             }
         } else {
             p.tipKind = (p.aspectRatio < 0.96) ? TipKind::ProceduralEllipse : TipKind::ProceduralCircle;
@@ -2064,23 +2376,28 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         // Dinámicas
         if (t.pressureSize) {
             p.pressureToSize.enabled = true;
-            p.pressureToSize.minOut = std::clamp(t.minDiameterRatio, 0.08, 0.85);
-            rep.conservedParams.push_back("pressureToSize");
+            p.pressureToSize.minOut = std::clamp(t.minDiameterRatio, 0.0, 1.0);
+            const bool minClamped = (t.minDiameterRatio < 0.0 || t.minDiameterRatio > 1.0);
+            auditParam("pressureToSize",
+                       minClamped ? ParamStatus::Transformed : ParamStatus::Exact,
+                       std::to_string(t.minDiameterRatio),
+                       minClamped ? "minDiameterRatio acotado a [0.0..1.0]" : "Conservado");
         }
         if (t.pressureOpacity) {
             p.pressureToOpacity.enabled = true;
             p.pressureToOpacity.minOut = std::clamp(t.minOpacityRatio, 0.0, 0.95);
-            rep.conservedParams.push_back("pressureToOpacity");
+            auditParam("pressureToOpacity", ParamStatus::Exact, std::to_string(t.minOpacityRatio), "Conservado");
         }
         if (t.pressureFlow) {
             p.pressureToFlow.enabled = true;
             p.pressureToFlow.minOut = std::clamp(t.minFlowRatio, 0.0, 0.95);
-            rep.conservedParams.push_back("pressureToFlow");
+            auditParam("pressureToFlow", ParamStatus::Exact, std::to_string(t.minFlowRatio), "Conservado");
         }
         if (t.tiltDynamics) {
             p.tiltToAspect = 0.50;
             p.tiltToAngle = 0.70;
-            rep.conservedParams.push_back("tiltDynamics");
+            auditParam("tiltDynamics", ParamStatus::Approximated, "bVTy=3",
+                       "Heurística global tiltToAspect=0.50, tiltToAngle=0.70");
         }
         p.tipFlipX = t.flipX;
         p.tipFlipY = t.flipY;
@@ -2088,7 +2405,7 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
         p.roundnessJitter = t.useTipDynamics ? std::clamp(t.roundnessJitter, 0.0, 1.0) : 0.0;
         if (t.angleFollowDirection) {
             p.followStrokeDirection = true;
-            rep.conservedParams.push_back("angleFollowDirection");
+            auditParam("angleFollowDirection", ParamStatus::Exact, "bVTy=6", "Conservado");
         }
         p.sizeJitter = t.sizeJitter;
         p.opacityJitter = t.opacityJitter;
@@ -2097,7 +2414,9 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.scatterRatio = std::clamp(t.scatterRatio, 0.0, 2.0);
             p.scatterCount = std::clamp(t.scatterCount, 1, 8);
             p.scatterBothAxes = t.scatterBothAxes;
-            if (p.scatterRatio > 0.01) rep.conservedParams.push_back("scatter");
+            if (p.scatterRatio > 0.01) {
+                auditParam("scatter", ParamStatus::Exact, std::to_string(t.scatterRatio), "Conservado");
+            }
         }
 
         // Textura embebida desde tppa -> grano propio del material (convive con el lienzo global)
@@ -2107,7 +2426,7 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.tipGrainScale = t.textureScale;
             p.tipGrainContrast = t.textureContrast;
             p.tipGrainBrightness = t.textureBrightness;
-            p.tipGrainStrength = std::clamp(t.textureDepth * 0.75, 0.25, 0.95);
+            p.tipGrainStrength = std::clamp(t.textureDepth, 0.0, 1.0);
             p.textureDepth = std::clamp(t.textureDepth, 0.0, 1.0);
             p.textureMinDepth = std::clamp(t.textureMinDepth, 0.0, 1.0);
             p.textureDepthJitter = std::clamp(t.textureDepthJitter, 0.0, 1.0);
@@ -2116,6 +2435,15 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
             p.softTexturing = true;
             p.grainMode = t.textureEachTip ? GrainMode::Rolling : GrainMode::Texturized;
             p.protectTexture = t.protectTexture;
+            if (t.protectTexture) {
+                auditParam("protectTexture", ParamStatus::Unsupported, "true",
+                           "Almacenado en BrushPreset pero aún no aplicado en ejecución");
+            }
+            const bool depthClamped = (t.textureDepth < 0.0 || t.textureDepth > 1.0);
+            auditParam("textureDepth",
+                       depthClamped ? ParamStatus::Transformed : ParamStatus::Exact,
+                       std::to_string(t.textureDepth),
+                       depthClamped ? "Acotado a [0.0..1.0]" : "Conservado sin suelo artificial");
             if (!t.textureUuid.empty()) {
                 const auto pit = patByUuid.find(toLower(t.textureUuid));
                 if (pit != patByUuid.end()) {
@@ -2123,22 +2451,52 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
                     p.customGrainWidth = pat.width;
                     p.customGrainHeight = pat.height;
                     p.customGrainAlpha = pat.alpha;
+
+                    auto gblob = std::make_shared<BrushResourceBlob>();
+                    gblob->id = pat.uuid;
+                    gblob->name = pat.name;
+                    gblob->sourceFormat = "Photoshop tppa";
+                    gblob->kind = BrushResourceKind::MaterialTexture;
+                    const bool isRgb = (pat.colorMode == 3 && pat.channelCount >= 3);
+                    gblob->format = isRgb
+                        ? ResourceFormat::Rgb8
+                        : ((pat.bitDepth == 16) ? ResourceFormat::Grayscale16 : ResourceFormat::Grayscale8);
+                    gblob->width = pat.width;
+                    gblob->height = pat.height;
+                    gblob->originalWidth = (pat.originalWidth > 0) ? pat.originalWidth : pat.width;
+                    gblob->originalHeight = (pat.originalHeight > 0) ? pat.originalHeight : pat.height;
+                    gblob->channelCount = pat.channelCount;
+                    gblob->bitDepth = pat.bitDepth;
+                    gblob->frameCount = 1;
+                    gblob->downsampled = pat.downsampled;
+                    gblob->convertedToGrayscale = isRgb;
+                    p.originalGrainResource = std::move(gblob);
+
                     if (pat.scaleRatio > 0.05 && pat.scaleRatio < 0.999) {
                         p.tipGrainScale = std::clamp(p.tipGrainScale * pat.scaleRatio, 0.25, 4.0);
                     }
                     if (t.invertTexture) {
                         for (float& v : p.customGrainAlpha) v = 1.0f - v;
                     }
-                    rep.conservedParams.push_back("texturePattern (" + pat.name + ")");
+                    auditParam("texturePattern (" + pat.name + ")",
+                               (pat.downsampled || isRgb) ? ParamStatus::Transformed : ParamStatus::Exact,
+                               std::to_string(p.originalGrainResource->originalWidth) + "x" +
+                                   std::to_string(p.originalGrainResource->originalHeight),
+                               (pat.downsampled || isRgb)
+                                   ? "Patrón reescalado y/o promediado RGB->gris"
+                                   : "Resolución nativa conservada");
                 }
             }
-            rep.conservedParams.push_back(std::string("textureBlendMode (") + toString(p.textureBlendMode) + ")");
+            auditParam(std::string("textureBlendMode (") + toString(p.textureBlendMode) + ")",
+                       ParamStatus::Approximated, toString(p.textureBlendMode),
+                       "Fórmula aproximada para textura intrínseca");
             if (t.textureEachTip) {
-                rep.conservedParams.push_back("textureEachTip -> Rolling");
+                auditParam("textureEachTip -> Rolling", ParamStatus::Approximated, "TxtC=true",
+                           "Offset aleatorio por huella en lugar de rodado continuo");
             }
         } else {
-            p.hasPaperGrain = (p.tipKind == TipKind::CustomBitmap);
-            p.canvasAbsorption = (t.toolClass == "PbTl" || t.toolClass == "PcTl") ? 0.90 : 0.0;
+            p.hasPaperGrain = false;
+            p.canvasAbsorption = 0.0;
         }
 
         // Pincel Dual (segunda punta desde tpbd o procedural)
@@ -2163,17 +2521,52 @@ BrushImportBatch BrushImporter::importTplBytes(const std::vector<std::uint8_t>& 
                     p.dualTipWidth = dtip.width;
                     p.dualTipHeight = dtip.height;
                     p.dualTipAlpha = dtip.alpha;
-                    rep.conservedParams.push_back("dualBrushTip (" + std::to_string(dtip.width) + "x" + std::to_string(dtip.height) + ")");
+
+                    auto dblob = std::make_shared<BrushResourceBlob>();
+                    dblob->id = dtip.uuid;
+                    dblob->name = dtip.name;
+                    dblob->sourceFormat = "Photoshop tpbd";
+                    dblob->kind = BrushResourceKind::SecondaryTip;
+                    dblob->format = (dtip.bitDepth == 16) ? ResourceFormat::AlphaMask16 : ResourceFormat::AlphaMask8;
+                    dblob->width = dtip.width;
+                    dblob->height = dtip.height;
+                    dblob->originalWidth = (dtip.originalWidth > 0) ? dtip.originalWidth : dtip.width;
+                    dblob->originalHeight = (dtip.originalHeight > 0) ? dtip.originalHeight : dtip.height;
+                    dblob->channelCount = 1;
+                    dblob->bitDepth = dtip.bitDepth;
+                    dblob->frameCount = 1;
+                    dblob->downsampled = dtip.downsampled;
+                    p.originalDualTipResource = std::move(dblob);
+
+                    auditParam("dualBrushTip (" + std::to_string(dtip.width) + "x" + std::to_string(dtip.height) + ")",
+                               dtip.downsampled ? ParamStatus::Transformed : ParamStatus::Approximated,
+                               std::to_string(p.originalDualTipResource->originalWidth) + "x" +
+                                   std::to_string(p.originalDualTipResource->originalHeight),
+                               "Punta dual conservada; mezcla dual aproximada");
                 } else {
                     p.dualTipKind = TipKind::ProceduralCircle;
+                    auditParam("dualBrushTipUuid", ParamStatus::Approximated, t.dualSampledUuid,
+                               "UUID de punta dual no encontrado en tpbd");
                 }
             } else {
                 p.dualTipKind = TipKind::ProceduralCircle;
-                rep.conservedParams.push_back("dualBrush (Procedural)");
+                auditParam("dualBrush (Procedural)", ParamStatus::Approximated, toString(p.dualBrushMode),
+                           "Acumulación/mezcla dual aproximada");
             }
         }
 
-        p.approximatedParams = rep.approximatedParams;
+        // Registrar claves omitidas como Unsupported o Unidentified (sin falsos positivos)
+        for (const auto& rawRec : t.skippedParams) {
+            const std::string fq = rawRec.scope.empty() ? rawRec.key : (rawRec.scope + "." + rawRec.key);
+            const ParamStatus st = isKnownUnsupportedTplKey(rawRec.key)
+                ? ParamStatus::Unsupported
+                : ParamStatus::Unidentified;
+            auditParam(fq, st, rawRec.rawType,
+                       (st == ParamStatus::Unsupported)
+                           ? "Propiedad reconocida en .tpl pero aún no ejecutada"
+                           : "Clave no identificada en el lector .tpl actual");
+        }
+
         batch.presets.push_back(std::move(p));
         batch.reports.push_back(std::move(rep));
     }
@@ -2285,7 +2678,7 @@ PresetCompatibilityReport BrushImporter::importKppBytes(const std::vector<std::u
     outPreset = BrushPreset{};
     outPreset.id = "imported_kpp_" + (fallbackName.empty() ? "brush" : fallbackName);
     outPreset.name = fallbackName.empty() ? "Krita Preset" : fallbackName;
-    outPreset.category = "Importados";
+    outPreset.category = "Usuario";
     outPreset.backendType = "NativeRasterV3";
     outPreset.family = BrushFamily::Inking;
     outPreset.tipKind = TipKind::ProceduralCircle;
@@ -2481,11 +2874,31 @@ BrushImportBatch BrushImporter::importKritaBundleFile(const std::string& filePat
         return batch;
     }
 
+    std::string bundleGroup = sanitizeImportGroupName(std::filesystem::path(filePath).stem().string());
     const mz_uint count = mz_zip_reader_get_num_files(&zip);
     for (mz_uint i = 0; i < count; ++i) {
         mz_zip_archive_file_stat st{};
         if (!mz_zip_reader_file_stat(&zip, i, &st)) continue;
         const std::string fname = toLower(st.m_filename);
+        if (fname == "meta.xml" || fname.ends_with("/meta.xml")) {
+            std::size_t sz = 0;
+            void* mem = mz_zip_reader_extract_to_heap(&zip, i, &sz, 0);
+            if (mem && sz > 0) {
+                const std::string xml(static_cast<const char*>(mem), sz);
+                const std::string metaTitle = extractAttr(xml, "name");
+                const auto tStart = xml.find("<dc:title>");
+                const auto tEnd = (tStart != std::string::npos) ? xml.find("</dc:title>", tStart + 10) : std::string::npos;
+                if (tStart != std::string::npos && tEnd != std::string::npos) {
+                    const std::string g = sanitizeImportGroupName(xml.substr(tStart + 10, tEnd - (tStart + 10)));
+                    if (!g.empty()) bundleGroup = g;
+                } else if (!metaTitle.empty()) {
+                    const std::string g = sanitizeImportGroupName(metaTitle);
+                    if (!g.empty()) bundleGroup = g;
+                }
+            }
+            if (mem) mz_free(mem);
+            continue;
+        }
         if (fname.size() < 4 || fname.substr(fname.size() - 4) != ".kpp") continue;
 
         std::size_t sz = 0;
@@ -2511,6 +2924,11 @@ BrushImportBatch BrushImporter::importKritaBundleFile(const std::string& filePat
     batch.success = !batch.presets.empty();
     if (!batch.success) {
         batch.errorMessage = "El archivo .bundle no contiene pinceles .kpp válidos";
+    } else {
+        batch.groupName = bundleGroup.empty() ? "Paquete Krita" : bundleGroup;
+        for (auto& p : batch.presets) {
+            p.category = batch.groupName;
+        }
     }
     return batch;
 }
@@ -2535,7 +2953,7 @@ PresetCompatibilityReport BrushImporter::importSutFile(const std::string& filePa
     const std::string stem = std::filesystem::path(filePath).stem().string();
     outPreset.id = "imported_sut_" + (stem.empty() ? "brush" : stem);
     outPreset.name = stem.empty() ? "CSP SubTool" : stem;
-    outPreset.category = "Importados";
+    outPreset.category = "Usuario";
     outPreset.family = BrushFamily::TexturedPencil;
     outPreset.tipKind = TipKind::ProceduralCircle;
 
@@ -2694,7 +3112,7 @@ PresetCompatibilityReport BrushImporter::importMyPaintJsonString(const std::stri
     outPreset = BrushPreset{};
     outPreset.id = "imported_myb_" + (fallbackName.empty() ? "brush" : fallbackName);
     outPreset.name = fallbackName.empty() ? "MyPaint Importado" : fallbackName;
-    outPreset.category = "Importados";
+    outPreset.category = "Usuario";
     if (auto itN = rootObj->find("parent_brush_name"); itN != rootObj->end() && itN->second.isString()) {
         const std::string pn = itN->second.asString();
         if (!pn.empty()) outPreset.name = pn;
@@ -2902,7 +3320,7 @@ PresetCompatibilityReport BrushImporter::importGimpGbrFile(const std::string& fi
     outPreset = BrushPreset{};
     outPreset.id = "imported_gbr_" + brushName;
     outPreset.name = brushName;
-    outPreset.category = "Importados";
+    outPreset.category = "Usuario";
     outPreset.backendType = "NativeRasterV3";
     outPreset.family = BrushFamily::TexturedPencil;
     outPreset.tipKind = TipKind::CustomBitmap;
